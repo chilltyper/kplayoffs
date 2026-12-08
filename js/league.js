@@ -4,7 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // API CONFIGURATION
     // =========================================
 
-    const LEAGUE_API = "http://localhost:8787";
+    const LEAGUE_API = "https://api-worker.klaviaplayoffs.workers.dev";
 
     async function apiRequest(path, options = {}) {
         const response = await fetch(`${LEAGUE_API}${path}`, {
