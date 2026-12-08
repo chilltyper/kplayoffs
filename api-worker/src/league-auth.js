@@ -101,7 +101,7 @@ export function sessionCookie(token, request) {
   return [
     `league_session=${token}`,
     "HttpOnly",
-    "SameSite=Lax",
+    "SameSite=None",
     "Path=/",
     "Max-Age=604800",
     secure ? "Secure" : ""
@@ -116,7 +116,7 @@ export function clearSessionCookie(request) {
   return [
     "league_session=",
     "HttpOnly",
-    "SameSite=Lax",
+    "SameSite=None",
     "Path=/",
     "Max-Age=0",
     secure ? "Secure" : ""

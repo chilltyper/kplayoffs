@@ -42,10 +42,24 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? Promise.resolve({ matchdays: schedule })
                 : apiRequest("/api/league/schedule");
 
-            const [teamData, scheduleData] = await Promise.all([
+            const settingsRequest = apiRequest("/api/league/settings");
+
+            const [teamData, scheduleData, settingsData] = await Promise.all([
                 teamRequest,
-                scheduleRequest
+                scheduleRequest,
+                settingsRequest
             ]);
+
+            const settings = settingsData.settings || {
+                winPoints: 3,
+                drawPoints: 1,
+                lossPoints: 0,
+                tiebreakers: [
+                    "race_difference",
+                    "races_for",
+                    "team_name"
+                ]
+            };
 
             const teams = teamData.teams || [];
             const matchdays = scheduleData.matchdays || [];
@@ -104,17 +118,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     if (homeRaces > awayRaces) {
                         home.wins++;
-                        home.points += 3;
+                        home.points += settings.winPoints;
                         away.losses++;
+                        away.points += settings.lossPoints;
                     } else if (awayRaces > homeRaces) {
                         away.wins++;
-                        away.points += 3;
+                        away.points += settings.winPoints;
                         home.losses++;
+                        home.points += settings.lossPoints;
                     } else {
                         home.draws++;
                         away.draws++;
-                        home.points++;
-                        away.points++;
+                        home.points += settings.drawPoints;
+                        away.points += settings.drawPoints;
                     }
                 }
             }
@@ -123,12 +139,31 @@ document.addEventListener("DOMContentLoaded", () => {
                 team.raceDifference = team.racesFor - team.racesAgainst;
             });
 
-            standings.sort((a, b) =>
-                b.points - a.points ||
-                b.raceDifference - a.raceDifference ||
-                b.racesFor - a.racesFor ||
-                a.name.localeCompare(b.name)
-            );
+            standings.sort((a, b) => {
+                const pointsDifference = b.points - a.points;
+
+                if (pointsDifference !== 0) {
+                    return pointsDifference;
+                }
+
+                for (const tiebreaker of settings.tiebreakers) {
+                    let difference = 0;
+
+                    if (tiebreaker === "race_difference") {
+                        difference = b.raceDifference - a.raceDifference;
+                    } else if (tiebreaker === "races_for") {
+                        difference = b.racesFor - a.racesFor;
+                    } else if (tiebreaker === "team_name") {
+                        difference = a.name.localeCompare(b.name);
+                    }
+
+                    if (difference !== 0) {
+                        return difference;
+                    }
+                }
+
+                return a.name.localeCompare(b.name);
+            });
 
             const statClasses = [
                 "played", "wins", "draws", "losses",
@@ -262,8 +297,139 @@ document.addEventListener("DOMContentLoaded", () => {
             if (tabName === "schedule") {
                 loadAdminSchedule();
             }
+
+            if (tabName === "settings") {
+                loadAdminSettings();
+            }
         });
     });
+
+        // =========================================
+    // LEAGUE SETTINGS
+    // =========================================
+
+    const settingsForm = document.getElementById("league-settings-form");
+    const settingsStatus = document.getElementById("settings-save-status");
+    const settingsSaveButton = document.getElementById("save-league-settings");
+
+    const seasonNameInput = document.getElementById("setting-season-name");
+    const raceMonitoringInput = document.getElementById("setting-race-monitoring");
+
+    const winPointsInput = document.getElementById("setting-win-points");
+    const drawPointsInput = document.getElementById("setting-draw-points");
+    const lossPointsInput = document.getElementById("setting-loss-points");
+
+    const tiebreakerSelects = [
+        document.getElementById("setting-tiebreaker-1"),
+        document.getElementById("setting-tiebreaker-2"),
+        document.getElementById("setting-tiebreaker-3")
+    ];
+
+    function updateTiebreakerOptions() {
+        tiebreakerSelects.forEach((select, index) => {
+            if (!select) return;
+
+            const selectedElsewhere = tiebreakerSelects
+                .filter((other, otherIndex) =>
+                    other && otherIndex !== index
+                )
+                .map(other => other.value);
+
+            Array.from(select.options).forEach(option => {
+                option.disabled =
+                    selectedElsewhere.includes(option.value);
+            });
+        });
+    }
+
+    tiebreakerSelects.forEach(select => {
+        select?.addEventListener("change", updateTiebreakerOptions);
+    });
+
+    async function loadAdminSettings() {
+        if (!settingsForm) return;
+
+        if (settingsStatus) {
+            settingsStatus.textContent = "Loading settings...";
+        }
+
+        try {
+            const data = await apiRequest("/api/league/admin/settings");
+            const settings = data.settings;
+
+            if (!settings) {
+                throw new Error("Settings could not be loaded.");
+            }
+
+            seasonNameInput.value = settings.seasonName;
+            raceMonitoringInput.checked = settings.raceMonitoringEnabled;
+
+            winPointsInput.value = settings.winPoints;
+            drawPointsInput.value = settings.drawPoints;
+            lossPointsInput.value = settings.lossPoints;
+
+            settings.tiebreakers.forEach((value, index) => {
+                if (tiebreakerSelects[index]) {
+                    tiebreakerSelects[index].value = value;
+                }
+            });
+
+            updateTiebreakerOptions();
+
+            if (settingsStatus) {
+                settingsStatus.textContent = "";
+            }
+        } catch (error) {
+            if (settingsStatus) {
+                settingsStatus.textContent = error.message;
+            }
+        }
+    }
+
+    if (settingsForm) {
+        settingsForm.addEventListener("submit", async event => {
+            event.preventDefault();
+
+            if (settingsSaveButton) {
+                settingsSaveButton.disabled = true;
+            }
+
+            if (settingsStatus) {
+                settingsStatus.textContent = "Saving...";
+            }
+
+            const settings = {
+                seasonName: seasonNameInput.value.trim(),
+                raceMonitoringEnabled: raceMonitoringInput.checked,
+                winPoints: Number(winPointsInput.value),
+                drawPoints: Number(drawPointsInput.value),
+                lossPoints: Number(lossPointsInput.value),
+                tiebreakers: tiebreakerSelects.map(select => select.value)
+            };
+
+            try {
+                await apiRequest("/api/league/admin/settings", {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(settings)
+                });
+
+                if (settingsStatus) {
+                    settingsStatus.textContent = "Settings saved successfully.";
+                }
+            } catch (error) {
+                if (settingsStatus) {
+                    settingsStatus.textContent = error.message;
+                }
+            } finally {
+                if (settingsSaveButton) {
+                    settingsSaveButton.disabled = false;
+                }
+            }
+        });
+    }
 
     // =========================================
     // TEAM MANAGEMENT ELEMENTS

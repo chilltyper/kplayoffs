@@ -287,6 +287,171 @@ export async function handleLeagueRequest(request, env, url) {
     });
   }
 
+
+  // =========================================
+  // LEAGUE SETTINGS
+  // =========================================
+
+  const settingsPath = url.pathname;
+
+  const isPublicSettings =
+    settingsPath === "/api/league/settings" &&
+    request.method === "GET";
+
+  const isAdminSettings =
+    settingsPath === "/api/league/admin/settings" &&
+    ["GET", "PUT"].includes(request.method);
+
+  if (isPublicSettings || isAdminSettings) {
+    // Admin settings require an allowed origin and valid session.
+    if (isAdminSettings) {
+      const origin = request.headers.get("Origin");
+
+      if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+        return jsonResponse({
+          error: "Origin not allowed."
+        }, 403, request);
+      }
+
+      const token = getCookie(request, "league_session");
+      const authenticated = await verifySession(token, env);
+
+      if (!authenticated) {
+        return jsonResponse({
+          error: "Admin authentication required."
+        }, 401, request);
+      }
+    }
+
+    if (request.method === "PUT") {
+      let body;
+
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({
+          error: "Invalid JSON request."
+        }, 400, request);
+      }
+
+      const validTiebreakers = [
+        "race_difference",
+        "races_for",
+        "team_name"
+      ];
+
+      if (
+        typeof body.seasonName !== "string" ||
+        !body.seasonName.trim() ||
+        body.seasonName.trim().length > 50
+      ) {
+        return jsonResponse({
+          error: "Season name must contain 1–50 characters."
+        }, 400, request);
+      }
+
+      if (typeof body.raceMonitoringEnabled !== "boolean") {
+        return jsonResponse({
+          error: "Race monitoring setting must be true or false."
+        }, 400, request);
+      }
+
+      for (const key of ["winPoints", "drawPoints", "lossPoints"]) {
+        if (
+          !Number.isInteger(body[key]) ||
+          body[key] < 0 ||
+          body[key] > 100
+        ) {
+          return jsonResponse({
+            error: "Points must be whole numbers from 0 to 100."
+          }, 400, request);
+        }
+      }
+
+      if (
+        !Array.isArray(body.tiebreakers) ||
+        body.tiebreakers.length !== validTiebreakers.length ||
+        new Set(body.tiebreakers).size !== validTiebreakers.length ||
+        !body.tiebreakers.every(value =>
+          validTiebreakers.includes(value)
+        )
+      ) {
+        return jsonResponse({
+          error: "Invalid tiebreaker order."
+        }, 400, request);
+      }
+
+      try {
+        await env.LEAGUE_DB.prepare(`
+          UPDATE league_settings
+          SET
+            season_name = ?,
+            race_monitoring_enabled = ?,
+            win_points = ?,
+            draw_points = ?,
+            loss_points = ?,
+            tiebreakers = ?,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = 1
+        `).bind(
+          body.seasonName.trim(),
+          body.raceMonitoringEnabled ? 1 : 0,
+          body.winPoints,
+          body.drawPoints,
+          body.lossPoints,
+          JSON.stringify(body.tiebreakers)
+        ).run();
+      } catch (error) {
+        console.error("League settings save failed:", error);
+
+        return jsonResponse({
+          error: "Could not save League settings."
+        }, 500, request);
+      }
+    }
+
+    try {
+      const settings = await env.LEAGUE_DB.prepare(`
+        SELECT
+          season_name,
+          race_monitoring_enabled,
+          win_points,
+          draw_points,
+          loss_points,
+          tiebreakers,
+          updated_at
+        FROM league_settings
+        WHERE id = 1
+      `).first();
+
+      if (!settings) {
+        return jsonResponse({
+          error: "League settings have not been initialized."
+        }, 500, request);
+      }
+
+      return jsonResponse({
+        settings: {
+          seasonName: settings.season_name,
+          raceMonitoringEnabled:
+            Boolean(settings.race_monitoring_enabled),
+          winPoints: settings.win_points,
+          drawPoints: settings.draw_points,
+          lossPoints: settings.loss_points,
+          tiebreakers: JSON.parse(settings.tiebreakers),
+          updatedAt: settings.updated_at
+        }
+      }, 200, request);
+    } catch (error) {
+      console.error("League settings query failed:", error);
+
+      return jsonResponse({
+        error: "Could not load League settings."
+      }, 500, request);
+    }
+  }
+
+
   // =========================================
   // PROTECTED TEAM MANAGEMENT
   // =========================================
@@ -890,10 +1055,23 @@ export async function runLeagueAutomation(env, scheduledTime = Date.now()) {
     SELECT id FROM matchdays WHERE status = 'active'
   `).all();
 
+  const leagueSettings = await env.LEAGUE_DB.prepare(`
+    SELECT race_monitoring_enabled
+    FROM league_settings
+    WHERE id = 1
+  `).first();
+
+  const raceMonitoringEnabled =
+    Boolean(leagueSettings?.race_monitoring_enabled);
+
   let trackedPlayers = 0;
   let addedRaces = 0;
 
-  if (activeMatchdays.results.length && env.KLAVIA_API_TOKEN) {
+  if (
+    raceMonitoringEnabled &&
+    activeMatchdays.results.length &&
+    env.KLAVIA_API_TOKEN
+  ) {
     try {
       const response = await fetch(
         "https://klavia.io/api/v1/leaderboards/races?tp=season",

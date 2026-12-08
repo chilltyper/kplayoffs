@@ -1219,3 +1219,67 @@
         font-size: 9px;
     }
 }
+
+/* =========================================
+   LEAGUE SETTINGS
+========================================= */
+
+#league-settings-form {
+    max-width: 650px;
+}
+
+#league-settings-form h4 {
+    margin: 28px 0 14px;
+}
+
+#league-settings-form .form-group {
+    margin-bottom: 20px;
+}
+
+#league-settings-form select {
+    width: 100%;
+    max-width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--border-color, #ccc);
+    border-radius: 6px;
+    background: var(--card-background, #fff);
+    color: inherit;
+    font: inherit;
+}
+
+#league-settings-form input[type="checkbox"] {
+    width: auto;
+    margin-right: 8px;
+    accent-color: var(--accent-color, #555);
+}
+
+.settings-help {
+    margin-top: 6px;
+    font-size: 0.9rem;
+    opacity: 0.7;
+}
+
+.settings-points-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.settings-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 28px;
+}
+
+#settings-save-status {
+    font-size: 0.9rem;
+}
+
+@media (max-width: 600px) {
+    .settings-points-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+}
