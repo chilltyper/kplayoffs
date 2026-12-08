@@ -1,0 +1,1155 @@
+
+document.addEventListener("DOMContentLoaded", () => {
+    // =========================================
+    // API CONFIGURATION
+    // =========================================
+
+    const LEAGUE_API = "http://localhost:8787";
+
+    async function apiRequest(path, options = {}) {
+        const response = await fetch(`${LEAGUE_API}${path}`, {
+            ...options,
+            credentials: "include",
+            headers: {
+                ...(options.headers || {})
+            }
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(data.error || "Request failed.");
+        }
+
+        return data;
+    }
+
+    // =========================================
+    // PUBLIC LEAGUE STANDINGS
+    // =========================================
+
+    const leagueTableBody = document.getElementById(
+        "league-table-body"
+    );
+
+    async function loadLeagueTeams(schedule = null) {
+        if (!leagueTableBody) return;
+
+        try {
+            const teamRequest = apiRequest("/api/league/teams");
+
+            const scheduleRequest = schedule
+                ? Promise.resolve({ matchdays: schedule })
+                : apiRequest("/api/league/schedule");
+
+            const [teamData, scheduleData] = await Promise.all([
+                teamRequest,
+                scheduleRequest
+            ]);
+
+            const teams = teamData.teams || [];
+            const matchdays = scheduleData.matchdays || [];
+
+            leagueTableBody.replaceChildren();
+
+            if (teams.length === 0) {
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+
+                cell.colSpan = 10;
+                cell.className = "empty-state";
+                cell.textContent = "No teams have been added yet.";
+
+                row.appendChild(cell);
+                leagueTableBody.appendChild(row);
+                return;
+            }
+
+            const standings = teams.map(team => ({
+                ...team,
+                played: 0,
+                wins: 0,
+                draws: 0,
+                losses: 0,
+                racesFor: 0,
+                racesAgainst: 0,
+                raceDifference: 0,
+                points: 0
+            }));
+
+            const standingsById = new Map(
+                standings.map(team => [String(team.id), team])
+            );
+
+            for (const matchday of matchdays) {
+                for (const fixture of matchday.fixtures || []) {
+                    if (fixture.status !== "completed") continue;
+
+                    const home = standingsById.get(String(fixture.home.id));
+                    const away = standingsById.get(String(fixture.away.id));
+
+                    if (!home || !away) continue;
+
+                    const homeRaces = Number(fixture.homeRaces) || 0;
+                    const awayRaces = Number(fixture.awayRaces) || 0;
+
+                    home.played++;
+                    away.played++;
+
+                    home.racesFor += homeRaces;
+                    home.racesAgainst += awayRaces;
+
+                    away.racesFor += awayRaces;
+                    away.racesAgainst += homeRaces;
+
+                    if (homeRaces > awayRaces) {
+                        home.wins++;
+                        home.points += 3;
+                        away.losses++;
+                    } else if (awayRaces > homeRaces) {
+                        away.wins++;
+                        away.points += 3;
+                        home.losses++;
+                    } else {
+                        home.draws++;
+                        away.draws++;
+                        home.points++;
+                        away.points++;
+                    }
+                }
+            }
+
+            standings.forEach(team => {
+                team.raceDifference = team.racesFor - team.racesAgainst;
+            });
+
+            standings.sort((a, b) =>
+                b.points - a.points ||
+                b.raceDifference - a.raceDifference ||
+                b.racesFor - a.racesFor ||
+                a.name.localeCompare(b.name)
+            );
+
+            const statClasses = [
+                "played", "wins", "draws", "losses",
+                "races-for", "races-against", "race-difference", "points"
+            ];
+
+            standings.forEach((team, index) => {
+                const row = document.createElement("tr");
+
+                const rankCell = document.createElement("td");
+                rankCell.textContent = index + 1;
+                rankCell.className = "standings-position";
+
+                if (index === 0) rankCell.classList.add("first-place");
+
+                row.appendChild(rankCell);
+
+                const teamCell = document.createElement("td");
+                teamCell.className = "standings-team";
+
+                const teamName = document.createElement("strong");
+                teamName.textContent = team.name;
+
+                const duoNames = document.createElement("span");
+                duoNames.className = "team-duo";
+                duoNames.textContent = (team.players || [])
+                    .map(player => player.leagueName)
+                    .filter(Boolean)
+                    .join(" + ");
+
+                teamCell.append(teamName, duoNames);
+                row.appendChild(teamCell);
+
+                const stats = [
+                    team.played,
+                    team.wins,
+                    team.draws,
+                    team.losses,
+                    team.racesFor,
+                    team.racesAgainst,
+                    team.raceDifference,
+                    team.points
+                ];
+
+                stats.forEach((value, statIndex) => {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    cell.className = `standings-stat ${statClasses[statIndex]}`;
+
+                    if (statClasses[statIndex] === "race-difference") {
+                        cell.classList.add(
+                            value > 0 ? "positive-difference" :
+                            value < 0 ? "negative-difference" :
+                            "zero-difference"
+                        );
+                    }
+
+                    row.appendChild(cell);
+                });
+
+                leagueTableBody.appendChild(row);
+            });
+
+        } catch (error) {
+            console.error("Could not load League standings:", error);
+
+            leagueTableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" class="empty-state">
+                        Could not load League standings.
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+    // =========================================
+    // ADMIN PANEL ELEMENTS
+    // =========================================
+
+    const adminOpen = document.getElementById("admin-open");
+    const adminClose = document.getElementById("admin-close");
+    const adminOverlay = document.getElementById("admin-overlay");
+
+    const adminLoginForm = document.getElementById("admin-login-form");
+    const adminLoginError = document.getElementById("admin-login-error");
+    const adminPassword = document.getElementById("admin-password");
+
+    const adminDashboard = document.getElementById("admin-dashboard");
+    const adminLoginPanel = adminLoginForm?.closest(".admin-login");
+
+    // =========================================
+    // ADMIN NAVIGATION
+    // =========================================
+
+    const adminTabs = document.querySelectorAll("[data-admin-tab]");
+    const adminSections = document.querySelectorAll(".admin-section");
+
+    function switchAdminTab(tabName) {
+        adminSections.forEach(section => {
+            section.hidden = true;
+        });
+
+        adminTabs.forEach(tab => {
+            tab.classList.remove("active");
+            tab.setAttribute("aria-selected", "false");
+        });
+
+        const selectedSection = document.getElementById(
+            `admin-${tabName}`
+        );
+
+        if (selectedSection) selectedSection.hidden = false;
+
+        const selectedTab = document.querySelector(
+            `[data-admin-tab="${tabName}"]`
+        );
+
+        if (selectedTab) {
+            selectedTab.classList.add("active");
+            selectedTab.setAttribute("aria-selected", "true");
+        }
+    }
+
+    adminTabs.forEach(tab => {
+        tab.addEventListener("click", () => {
+            const tabName = tab.dataset.adminTab;
+
+            switchAdminTab(tabName);
+
+            if (tabName === "schedule") {
+                loadAdminSchedule();
+            }
+        });
+    });
+
+    // =========================================
+    // TEAM MANAGEMENT ELEMENTS
+    // =========================================
+
+    const teamForm = document.getElementById("team-form");
+    const teamFormTitle = document.getElementById("team-form-title");
+    const teamIdInput = document.getElementById("team-id");
+    const teamNameInput = document.getElementById("team-name");
+
+    const addTeamButton = document.getElementById("add-team");
+    const cancelTeamButton = document.getElementById("cancel-team");
+    const adminTeamList = document.getElementById("admin-team-list");
+
+    const teamCount = document.getElementById("team-count");
+    const adminTeamCount = document.getElementById("admin-team-count");
+    const adminPlayerCount = document.getElementById("admin-player-count");
+
+
+    // =========================================
+    // SCHEDULE MANAGEMENT
+    // =========================================
+
+    const adminScheduleList = document.getElementById(
+        "admin-schedule-list"
+    );
+
+    const adminMatchdayCount = document.getElementById(
+        "admin-matchday-count"
+    );
+
+    const adminCompletedCount = document.getElementById(
+        "admin-completed-count"
+    );
+
+    const featuredTitle = document.getElementById(
+        "featured-matchday-title"
+    );
+
+    const featuredDate = document.getElementById(
+        "featured-matchday-date"
+    );
+
+    const featuredStatus = document.getElementById(
+        "featured-matchday-status"
+    );
+
+    const featuredFixtures = document.getElementById(
+        "featured-matchday-fixtures"
+    );
+
+    const publicMatchdayList = document.getElementById(
+        "matchday-results-list"
+    );
+
+    let currentSchedule = [];
+
+    function formatMatchdayDate(value) {
+        return new Date(value).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+            timeZone: "UTC"
+        });
+    }
+
+    function formatMatchdayRange(matchday) {
+        const start = formatMatchdayDate(matchday.startsAt);
+
+        // endsAt is exclusive, so subtract one millisecond
+        // to show the final calendar day of the matchday.
+        const finalDay = new Date(
+            new Date(matchday.endsAt).getTime() - 1
+        ).toISOString();
+
+        const end = formatMatchdayDate(finalDay);
+
+        return start === end ? start : `${start} – ${end}`;
+    }
+
+    function createFixtureElement(fixture) {
+        const element = document.createElement("div");
+        element.className = "matchday-fixture";
+
+        const home = document.createElement("div");
+        home.className = "matchday-team";
+
+        const homeName = document.createElement("strong");
+        homeName.textContent = fixture.home.name;
+
+        const homePlayers = document.createElement("span");
+        homePlayers.textContent = fixture.home.players
+            .map(player => player.leagueName)
+            .join(" + ");
+
+        home.append(homeName, homePlayers);
+
+        const score = document.createElement("div");
+        score.className = "matchday-score";
+        score.textContent =
+            `${fixture.homeRaces} – ${fixture.awayRaces}`;
+
+        const away = document.createElement("div");
+        away.className = "matchday-team";
+
+        const awayName = document.createElement("strong");
+        awayName.textContent = fixture.away.name;
+
+        const awayPlayers = document.createElement("span");
+        awayPlayers.textContent = fixture.away.players
+            .map(player => player.leagueName)
+            .join(" + ");
+
+        away.append(awayName, awayPlayers);
+
+        element.append(home, score, away);
+
+        return element;
+    }
+
+    function renderPublicSchedule() {
+        if (!currentSchedule.length) {
+            if (featuredTitle) {
+                featuredTitle.textContent = "No matchdays scheduled";
+            }
+
+            if (featuredDate) {
+                featuredDate.textContent = "The League schedule has not been created yet.";
+            }
+
+            if (featuredFixtures) {
+                featuredFixtures.textContent =
+                    "Upcoming fixtures will appear here.";
+            }
+
+            if (publicMatchdayList) {
+                publicMatchdayList.textContent =
+                    "No matchday results yet.";
+            }
+
+            return;
+        }
+
+        const featured =
+            currentSchedule.find(day => day.status !== "completed") ||
+            currentSchedule[currentSchedule.length - 1];
+
+        if (featuredTitle) {
+            featuredTitle.textContent = `Matchday ${featured.number}`;
+        }
+
+        if (featuredDate) {
+            featuredDate.textContent = formatMatchdayRange(featured);
+        }
+
+        if (featuredStatus) {
+            featuredStatus.textContent = featured.status;
+        }
+
+        if (featuredFixtures) {
+            featuredFixtures.replaceChildren();
+
+            featured.fixtures.forEach(fixture => {
+                featuredFixtures.appendChild(
+                    createFixtureElement(fixture)
+                );
+            });
+        }
+
+        if (publicMatchdayList) {
+            publicMatchdayList.replaceChildren();
+
+            currentSchedule.forEach(matchday => {
+                const details = document.createElement("details");
+                details.className = "matchday-result-card";
+
+                const summary = document.createElement("summary");
+                summary.textContent =
+                    `Matchday ${matchday.number} · ${formatMatchdayRange(matchday)}`;
+
+                const fixtures = document.createElement("div");
+                fixtures.className = "matchday-fixtures";
+
+                matchday.fixtures.forEach(fixture => {
+                    fixtures.appendChild(
+                        createFixtureElement(fixture)
+                    );
+                });
+
+                details.append(summary, fixtures);
+                publicMatchdayList.appendChild(details);
+            });
+        }
+    }
+
+    async function loadPublicSchedule() {
+        try {
+            const data = await apiRequest("/api/league/schedule");
+
+            currentSchedule = data.matchdays || [];
+
+            renderPublicSchedule();
+            await loadLeagueTeams(currentSchedule);
+
+            if (adminMatchdayCount) {
+                adminMatchdayCount.textContent = currentSchedule.length;
+            }
+
+            if (adminCompletedCount) {
+                adminCompletedCount.textContent =
+                    currentSchedule.filter(
+                        day => day.status === "completed"
+                    ).length;
+            }
+
+        } catch (error) {
+            console.error("Could not load public schedule:", error);
+        }
+    }
+
+    function createScheduleGenerator() {
+        adminScheduleList.replaceChildren();
+
+        const description = document.createElement("p");
+        description.textContent =
+            "You need 20 teams with two registered players each. Choose when the first matchday begins and how long each matchday lasts.";
+
+        const form = document.createElement("form");
+        form.className = "schedule-generator";
+
+        form.innerHTML = `
+            <div class="form-group">
+                <label for="schedule-start-date">
+                    First Matchday Start Date
+                </label>
+                <input
+                    type="date"
+                    id="schedule-start-date"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="schedule-duration">
+                    Matchday Duration
+                </label>
+                <select id="schedule-duration" required>
+                    <option value="1">1 day</option>
+                    <option value="2">2 days</option>
+                    <option value="3">3 days</option>
+                    <option value="5">5 days</option>
+                    <option value="7" selected>7 days</option>
+                    <option value="10">10 days</option>
+                    <option value="14">14 days</option>
+                </select>
+            </div>
+
+            <p class="schedule-generator-summary">
+                19 matchdays · 10 fixtures per matchday ·
+                190 total fixtures
+            </p>
+
+            <button type="submit" id="generate-schedule">
+                Generate League Schedule
+            </button>
+
+            <p id="schedule-generator-error" class="admin-error" hidden></p>
+        `;
+
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+
+            const startDate = form.querySelector(
+                "#schedule-start-date"
+            ).value;
+
+            const durationDays = Number(
+                form.querySelector("#schedule-duration").value
+            );
+
+            const button = form.querySelector(
+                "#generate-schedule"
+            );
+
+            const errorElement = form.querySelector(
+                "#schedule-generator-error"
+            );
+
+            errorElement.hidden = true;
+
+            if (!confirm(
+                "Generate all 19 matchdays and 190 fixtures? This cannot be undone through the admin panel."
+            )) {
+                return;
+            }
+
+            button.disabled = true;
+            button.textContent = "Generating...";
+
+            try {
+                await apiRequest(
+                    "/api/league/admin/schedule/generate",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            startDate,
+                            durationDays
+                        })
+                    }
+                );
+
+                await loadAdminSchedule();
+                await loadPublicSchedule();
+
+                alert("The League schedule was generated successfully!");
+
+            } catch (error) {
+                errorElement.textContent = error.message;
+                errorElement.hidden = false;
+
+                button.disabled = false;
+                button.textContent = "Generate League Schedule";
+            }
+        });
+
+        adminScheduleList.append(description, form);
+    }
+
+    function renderAdminSchedule() {
+        adminScheduleList.replaceChildren();
+
+        const heading = document.createElement("h4");
+        heading.textContent = "League Schedule";
+
+        const summary = document.createElement("p");
+        summary.textContent =
+            `${currentSchedule.length} matchdays · ${
+                currentSchedule.reduce(
+                    (total, day) => total + day.fixtures.length,
+                    0
+                )
+            } fixtures`;
+
+        adminScheduleList.append(heading, summary);
+
+        currentSchedule.forEach(matchday => {
+            const details = document.createElement("details");
+            details.className = "admin-matchday-card";
+
+            const title = document.createElement("summary");
+            title.textContent =
+                `Matchday ${matchday.number} · ${formatMatchdayRange(matchday)}`;
+
+            const status = document.createElement("p");
+            status.textContent =
+                `Status: ${matchday.status}`;
+
+            const fixtures = document.createElement("div");
+            fixtures.className = "admin-matchday-fixtures";
+
+            matchday.fixtures.forEach(fixture => {
+                const item = document.createElement("p");
+
+                item.textContent =
+                    `${fixture.home.name} (${fixture.home.players.map(player => player.leagueName).join(" + ")}) vs ${fixture.away.name} (${fixture.away.players.map(player => player.leagueName).join(" + ")})`;
+
+                fixtures.appendChild(item);
+            });
+
+            details.append(title, status, fixtures);
+            adminScheduleList.appendChild(details);
+        });
+    }
+
+    async function loadAdminSchedule() {
+        if (!adminScheduleList) return;
+
+        try {
+            const data = await apiRequest("/api/league/schedule");
+
+            currentSchedule = data.matchdays || [];
+
+            if (adminMatchdayCount) {
+                adminMatchdayCount.textContent = currentSchedule.length;
+            }
+
+            if (adminCompletedCount) {
+                adminCompletedCount.textContent =
+                    currentSchedule.filter(
+                        day => day.status === "completed"
+                    ).length;
+            }
+
+            if (currentSchedule.length === 0) {
+                createScheduleGenerator();
+            } else {
+                renderAdminSchedule();
+            }
+
+            renderPublicSchedule();
+
+        } catch (error) {
+            console.error("Could not load admin schedule:", error);
+            adminScheduleList.textContent = error.message;
+        }
+    }
+
+
+    let currentTeams = [];
+
+    function getPlayerFields(number) {
+        return {
+            racerId: document.getElementById(
+                `player${number}-racer-id`
+            ),
+            username: document.getElementById(
+                `player${number}-username`
+            ),
+            klaviaName: document.getElementById(
+                `player${number}-klavia-name`
+            ),
+            leagueName: document.getElementById(
+                `player${number}-league-name`
+            )
+        };
+    }
+
+    function showTeamError(message) {
+        let error = document.getElementById("admin-team-error");
+
+        if (!error && teamForm) {
+            error = document.createElement("p");
+            error.id = "admin-team-error";
+            error.className = "admin-error";
+            teamForm.appendChild(error);
+        }
+
+        if (error) {
+            error.textContent = message;
+            error.hidden = false;
+        }
+    }
+
+    function clearTeamError() {
+        const error = document.getElementById("admin-team-error");
+
+        if (error) {
+            error.textContent = "";
+            error.hidden = true;
+        }
+    }
+
+    function resetTeamForm() {
+        if (!teamForm) return;
+
+        teamForm.reset();
+        teamIdInput.value = "";
+        teamForm.hidden = true;
+
+        if (teamFormTitle) {
+            teamFormTitle.textContent = "Add New Team";
+        }
+
+        clearTeamError();
+
+        if (addTeamButton) {
+            addTeamButton.hidden = false;
+        }
+    }
+
+    function openNewTeamForm() {
+        if (!teamForm) return;
+
+        teamForm.reset();
+        teamIdInput.value = "";
+        teamForm.hidden = false;
+
+        if (teamFormTitle) {
+            teamFormTitle.textContent = "Add New Team";
+        }
+
+        clearTeamError();
+
+        if (addTeamButton) {
+            addTeamButton.hidden = true;
+        }
+
+        teamNameInput?.focus();
+    }
+
+    function openEditTeamForm(team) {
+        if (!teamForm) return;
+
+        teamForm.reset();
+        clearTeamError();
+
+        teamIdInput.value = team.id;
+        teamNameInput.value = team.name;
+
+        team.players.forEach((player, index) => {
+            const fields = getPlayerFields(index + 1);
+
+            fields.racerId.value = player.racerId || "";
+            fields.username.value = player.username || "";
+            fields.klaviaName.value = player.klaviaName || "";
+            fields.leagueName.value = player.leagueName || "";
+        });
+
+        teamForm.hidden = false;
+
+        if (teamFormTitle) {
+            teamFormTitle.textContent = "Edit Team";
+        }
+
+        if (addTeamButton) {
+            addTeamButton.hidden = true;
+        }
+
+        teamNameInput?.focus();
+    }
+
+    function getTeamFormData() {
+        return {
+            name: teamNameInput.value.trim(),
+            players: [1, 2].map(number => {
+                const fields = getPlayerFields(number);
+
+                return {
+                    racerId: fields.racerId.value.trim(),
+                    username: fields.username.value.trim(),
+                    klaviaName: fields.klaviaName.value.trim(),
+                    leagueName: fields.leagueName.value.trim()
+                };
+            })
+        };
+    }
+
+    // =========================================
+    // LOAD AND DISPLAY TEAMS
+    // =========================================
+
+    async function loadAdminTeams() {
+        if (!adminTeamList) return;
+
+        try {
+            const data = await apiRequest("/api/league/teams");
+
+            currentTeams = data.teams || [];
+
+            adminTeamList.replaceChildren();
+
+            if (teamCount) {
+                teamCount.textContent = `${currentTeams.length} / 20 teams`;
+            }
+
+            if (adminTeamCount) {
+                adminTeamCount.textContent = currentTeams.length;
+            }
+
+            if (adminPlayerCount) {
+                adminPlayerCount.textContent = currentTeams.reduce(
+                    (total, team) => total + team.players.length,
+                    0
+                );
+            }
+
+            if (addTeamButton) {
+                addTeamButton.disabled = currentTeams.length >= 20;
+            }
+
+            if (currentTeams.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "empty-state";
+                empty.textContent = "No teams have been registered yet.";
+
+                adminTeamList.appendChild(empty);
+                return;
+            }
+
+            currentTeams.forEach(team => {
+                const card = document.createElement("div");
+                card.className = "admin-team-item";
+
+                const info = document.createElement("div");
+                info.className = "admin-team-info";
+
+                const heading = document.createElement("h4");
+                heading.textContent = team.name;
+
+                const playerList = document.createElement("div");
+                playerList.className = "admin-player-list";
+
+                team.players.forEach(player => {
+                    const playerLine = document.createElement("p");
+
+                    playerLine.textContent =
+                        `${player.leagueName} (@${player.username})`;
+
+                    playerList.appendChild(playerLine);
+                });
+
+                info.append(heading, playerList);
+
+                const actions = document.createElement("div");
+                actions.className = "admin-team-actions";
+
+                const editButton = document.createElement("button");
+                editButton.type = "button";
+                editButton.textContent = "Edit";
+                editButton.dataset.action = "edit";
+                editButton.dataset.teamId = team.id;
+
+                const deleteButton = document.createElement("button");
+                deleteButton.type = "button";
+                deleteButton.textContent = "Delete";
+                deleteButton.dataset.action = "delete";
+                deleteButton.dataset.teamId = team.id;
+
+                actions.append(editButton, deleteButton);
+                card.append(info, actions);
+                adminTeamList.appendChild(card);
+            });
+
+        } catch (error) {
+            console.error("Could not load admin teams:", error);
+            adminTeamList.textContent = error.message;
+        }
+    }
+
+    // =========================================
+    // ADD TEAM
+    // =========================================
+
+    if (addTeamButton) {
+        addTeamButton.addEventListener("click", openNewTeamForm);
+    }
+
+    if (cancelTeamButton) {
+        cancelTeamButton.addEventListener("click", resetTeamForm);
+    }
+
+    if (teamForm) {
+        teamForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            clearTeamError();
+
+            const body = getTeamFormData();
+            const teamId = teamIdInput.value;
+
+            const saveButton = document.getElementById("save-team");
+
+            if (saveButton) saveButton.disabled = true;
+
+            try {
+                const isEditing = Boolean(teamId);
+
+                await apiRequest(
+                    isEditing
+                        ? `/api/league/admin/teams/${teamId}`
+                        : "/api/league/admin/teams",
+                    {
+                        method: isEditing ? "PUT" : "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(body)
+                    }
+                );
+
+                resetTeamForm();
+                await loadAdminTeams();
+                await loadLeagueTeams();
+
+            } catch (error) {
+                showTeamError(error.message);
+
+            } finally {
+                if (saveButton) saveButton.disabled = false;
+            }
+        });
+    }
+
+    // =========================================
+    // EDIT AND DELETE TEAMS
+    // =========================================
+
+    if (adminTeamList) {
+        adminTeamList.addEventListener("click", async event => {
+            const button = event.target.closest("button[data-action]");
+
+            if (!button) return;
+
+            const teamId = button.dataset.teamId;
+            const action = button.dataset.action;
+
+            const team = currentTeams.find(
+                item => String(item.id) === String(teamId)
+            );
+
+            if (!team) return;
+
+            if (action === "edit") {
+                openEditTeamForm(team);
+                return;
+            }
+
+            if (action === "delete") {
+                const confirmed = confirm(
+                    `Delete "${team.name}"? This will also delete its player records.`
+                );
+
+                if (!confirmed) return;
+
+                button.disabled = true;
+
+                try {
+                    await apiRequest(
+                        `/api/league/admin/teams/${teamId}`,
+                        { method: "DELETE" }
+                    );
+
+                    if (teamIdInput.value === String(teamId)) {
+                        resetTeamForm();
+                    }
+
+                    await loadAdminTeams();
+                    await loadLeagueTeams();
+
+                } catch (error) {
+                    alert(error.message);
+                    button.disabled = false;
+                }
+            }
+        });
+    }
+
+    // =========================================
+    // ADMIN LOGIN / SESSION
+    // =========================================
+
+    function showLogin() {
+        if (adminLoginPanel) adminLoginPanel.hidden = false;
+        if (adminDashboard) adminDashboard.hidden = true;
+    }
+
+    function showDashboard() {
+        if (adminLoginPanel) adminLoginPanel.hidden = true;
+        if (adminDashboard) adminDashboard.hidden = false;
+
+        switchAdminTab("overview");
+        loadAdminTeams();
+        loadAdminSchedule();
+    }
+
+    function showLoginError(message) {
+        if (!adminLoginError) return;
+
+        adminLoginError.textContent = message;
+        adminLoginError.hidden = false;
+    }
+
+    async function checkAdminSession() {
+        try {
+            const data = await apiRequest("/api/league/admin/session");
+
+            if (data.authenticated) {
+                showDashboard();
+            } else {
+                showLogin();
+            }
+        } catch (error) {
+            console.error("Could not check admin session:", error);
+            showLogin();
+        }
+    }
+
+    if (adminLoginForm) {
+        adminLoginForm.addEventListener("submit", async event => {
+            event.preventDefault();
+
+            if (adminLoginError) {
+                adminLoginError.hidden = true;
+            }
+
+            const password = adminPassword?.value || "";
+
+            const submitButton = adminLoginForm.querySelector(
+                'button[type="submit"]'
+            );
+
+            if (submitButton) submitButton.disabled = true;
+
+            try {
+                await apiRequest("/api/league/admin/login", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ password })
+                });
+
+                adminLoginForm.reset();
+                showDashboard();
+
+            } catch (error) {
+                showLoginError(error.message);
+
+            } finally {
+                if (submitButton) submitButton.disabled = false;
+            }
+        });
+    }
+
+    // =========================================
+    // ADMIN LOGOUT
+    // =========================================
+
+    async function logoutAdmin() {
+        try {
+            await apiRequest("/api/league/admin/logout", {
+                method: "POST"
+            });
+        } catch (error) {
+            console.error("Logout request failed:", error);
+        }
+
+        resetTeamForm();
+        showLogin();
+
+        if (adminPassword) {
+            adminPassword.value = "";
+        }
+    }
+
+    const adminLogout = document.getElementById("admin-logout");
+
+    if (adminLogout) {
+        adminLogout.addEventListener("click", logoutAdmin);
+    }
+
+    // =========================================
+    // OPEN / CLOSE ADMIN PANEL
+    // =========================================
+
+    function openAdmin() {
+        if (!adminOverlay) return;
+
+        adminOverlay.hidden = false;
+        document.body.style.overflow = "hidden";
+
+        checkAdminSession();
+
+        if (adminClose) adminClose.focus();
+    }
+
+    function closeAdmin() {
+        if (!adminOverlay) return;
+
+        adminOverlay.hidden = true;
+        document.body.style.overflow = "";
+
+        if (adminOpen) adminOpen.focus();
+    }
+
+    if (adminOpen) adminOpen.addEventListener("click", openAdmin);
+    if (adminClose) adminClose.addEventListener("click", closeAdmin);
+
+    if (adminOverlay) {
+        adminOverlay.addEventListener("click", event => {
+            if (event.target === adminOverlay) {
+                closeAdmin();
+            }
+        });
+    }
+
+    document.addEventListener("keydown", event => {
+        if (
+            event.key === "Escape" &&
+            adminOverlay &&
+            !adminOverlay.hidden
+        ) {
+            closeAdmin();
+        }
+    });
+    loadPublicSchedule();
+});

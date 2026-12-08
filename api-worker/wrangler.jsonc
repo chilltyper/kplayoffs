@@ -10,7 +10,18 @@
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
+	"upload_source_maps": true,
+	"d1_databases": [
+		{
+			"binding": "LEAGUE_DB",
+			"database_name": "kplayoffs-league",
+			"database_id": "36994635-b78e-4236-b2ed-4aed3936bb0e",
+			"remote": false
+		}
+	],
+        "triggers": {
+                "crons": ["* * * * *"]
+        }
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement

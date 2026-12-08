@@ -1,0 +1,521 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>League | KPLAYOFFS</title>
+
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/league.css">
+    <script src="js/league.js" defer></script>
+</head>
+
+<body class="league-page">
+
+    <!-- Main navigation -->
+    <header class="site-header">
+        <div class="header-inner">
+
+            <a href="index.html" class="site-brand">
+                KPLAYOFFS
+            </a>
+
+            <nav class="site-nav" aria-label="Main navigation">
+                <a href="index.html">Leaderboard</a>
+                <a href="mvp.html">MVPs</a>
+                <a href="league.html" aria-current="page">League</a>
+            </nav>
+
+        </div>
+    </header>
+
+
+    <main class="league-main">
+
+        <!-- Page heading -->
+        <section class="league-heading">
+            <div>
+                <p class="eyebrow"></p>
+                <h1>Duos League</h1>
+                <p class="league-description">
+                    Premier League style duos competition. Based on races only.
+                </p>
+            </div>
+
+            <button
+                type="button"
+                class="admin-button"
+                id="admin-open"
+            >
+                Admin
+            </button>
+        </section>
+
+
+        <!-- League standings -->
+        <section class="league-section" id="standings">
+
+            <div class="section-heading">
+                <div>
+                    <h2>League Table</h2>
+                    <p>Overall standings</p>
+                </div>
+
+                <span class="season-label" id="league-season">
+                    Season 1
+                </span>
+            </div>
+
+            <div class="table-container">
+                <table class="league-table">
+
+                    <thead>
+                        <tr>
+                            <th scope="col">Pos</th>
+                            <th scope="col">Team</th>
+                            <th scope="col">P</th>
+                            <th scope="col">W</th>
+                            <th scope="col">D</th>
+                            <th scope="col">L</th>
+                            <th scope="col">RF</th>
+                            <th scope="col">RA</th>
+                            <th scope="col">RD</th>
+                            <th scope="col">Pts</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="league-table-body">
+                        <tr>
+                            <td colspan="10" class="empty-state">
+                                League standings will appear here.
+                            </td>
+                        </tr>
+                    </tbody>
+
+                </table>
+            </div>
+
+            <div class="table-legend">
+                <span>P: Played</span>
+                <span>W: Wins</span>
+                <span>D: Draws</span>
+                <span>L: Losses</span>
+                <span>RF: Races For</span>
+                <span>RA: Races Against</span>
+                <span>RD: Race Difference</span>
+                <span>Pts: Points</span>
+            </div>
+
+        </section>
+
+
+        <!-- Current or upcoming matchday -->
+        <section class="league-section" id="featured-matchday">
+
+            <div class="section-heading">
+                <div>
+                    <h2 id="featured-matchday-title">
+                        Current / Upcoming Matchday
+                    </h2>
+                    <p id="featured-matchday-date">
+                        Matchday schedule
+                    </p>
+                </div>
+
+                <span
+                    class="matchday-status"
+                    id="featured-matchday-status"
+                >
+                    Upcoming
+                </span>
+            </div>
+
+            <div
+                class="matchday-fixtures"
+                id="featured-matchday-fixtures"
+            >
+                <div class="empty-state">
+                    Upcoming fixtures will appear here.
+                </div>
+            </div>
+
+        </section>
+
+
+        <!-- All matchday results -->
+        <section class="league-section" id="all-matchdays">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Matchday Results</h2>
+                    <p>All fixtures throughout the season</p>
+                </div>
+            </div>
+
+            <div class="matchday-list" id="matchday-results-list">
+                <div class="empty-state">
+                    Matchday results will appear here.
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <!-- Private admin panel -->
+    <div
+        class="admin-overlay"
+        id="admin-overlay"
+        hidden
+    >
+
+        <section
+            class="admin-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-title"
+        >
+
+            <div class="admin-header">
+                <div>
+                    <p class="eyebrow">KPLAYOFFS</p>
+                    <h2 id="admin-title">League Admin</h2>
+                </div>
+
+                <button
+                    type="button"
+                    class="admin-close"
+                    id="admin-close"
+                    aria-label="Close admin panel"
+                >
+                    &times;
+                </button>
+            </div>
+
+
+            <!-- Admin login -->
+            <div id="admin-login">
+
+                <h3>Sign in</h3>
+
+                <p>
+                    Sign in to manage teams, players, fixtures,
+                    matchdays and results.
+                </p>
+
+                <form id="admin-login-form">
+
+                    <label for="admin-password">
+                        Admin password
+                    </label>
+
+                    <input
+                        type="password"
+                        id="admin-password"
+                        name="password"
+                        placeholder="Enter your password"
+                        autocomplete="current-password"
+                        required
+                    >
+
+                    <button type="submit">
+                        Sign in
+                    </button>
+
+                    <p
+                        class="admin-error"
+                        id="admin-login-error"
+                        hidden
+                    >
+                        Unable to sign in. Please try again.
+                    </p>
+
+                </form>
+
+            </div>
+
+
+            <!-- Admin dashboard (shown after authentication) -->
+            <div id="admin-dashboard" hidden>
+                <div class="admin-dashboard-heading">
+                    <h3>League Administration</h3>
+                    <button type="button" id="admin-logout">
+                        Log out
+                    </button>
+                </div>
+                <nav class="admin-navigation" aria-label="Admin sections">
+                    <button type="button" data-admin-tab="overview">
+                        Overview
+                    </button>
+
+                    <button type="button" data-admin-tab="teams">
+                        Teams
+                    </button>
+
+                    <button type="button" data-admin-tab="schedule">
+                        Schedule
+                    </button>
+
+                    <button type="button" data-admin-tab="matchdays">
+                        Matchdays
+                    </button>
+
+                    <button type="button" data-admin-tab="settings">
+                        Settings
+                    </button>
+                </nav>
+
+
+                <!-- Overview -->
+                <section id="admin-overview" class="admin-section">
+                    <h3>Overview</h3>
+
+                    <div class="admin-stat-grid">
+
+                        <div class="admin-stat">
+                            <span>Teams</span>
+                            <strong id="admin-team-count">0</strong>
+                        </div>
+
+                        <div class="admin-stat">
+                            <span>Players</span>
+                            <strong id="admin-player-count">0</strong>
+                        </div>
+
+                        <div class="admin-stat">
+                            <span>Matchdays</span>
+                            <strong id="admin-matchday-count">0</strong>
+                        </div>
+
+                        <div class="admin-stat">
+                            <span>Completed</span>
+                            <strong id="admin-completed-count">0</strong>
+                        </div>
+
+                    </div>
+
+                </section>
+
+                <!-- Team management -->
+                <section id="admin-teams" class="admin-section" hidden>
+
+                    <div class="admin-section-heading">
+                        <div>
+                            <h3>Teams and Players</h3>
+                            <p>
+                                Manage your 20 duos and their registered Klavia accounts.
+                            </p>
+                        </div>
+
+                        <span id="team-count">0 / 20 teams</span>
+                    </div>
+
+
+                    <!-- Add team button -->
+                    <button type="button" id="add-team">
+                        + Add Team
+                    </button>
+
+
+                    <!-- Team creation / editing form -->
+                    <form id="team-form" hidden>
+
+                        <input type="hidden" id="team-id">
+
+                        <h4 id="team-form-title">Add New Team</h4>
+
+                        <!-- Team name -->
+                        <div class="form-group">
+                            <label for="team-name">Team Name</label>
+                            <input
+                                type="text"
+                                id="team-name"
+                                placeholder="Enter team name"
+                                maxlength="40"
+                                required
+                            >
+                        </div>
+
+
+                        <!-- Player 1 -->
+                        <fieldset class="player-form-group">
+
+                            <legend>Player 1</legend>
+
+                            <div class="form-group">
+                                <label for="player1-racer-id">Klavia Racer ID</label>
+                                <input
+                                    type="text"
+                                    id="player1-racer-id"
+                                    placeholder="e.g. 63564"
+                                    required
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player1-username">Klavia Username</label>
+                                <input
+                                    type="text"
+                                    id="player1-username"
+                                    placeholder="e.g. chill"
+                                    required
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player1-klavia-name">
+                                    Current Klavia Display Name
+                                </label>
+                                <input
+                                    type="text"
+                                    id="player1-klavia-name"
+                                    placeholder="Name shown on Klavia"
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player1-league-name">
+                                    League Display Name
+                                </label>
+                                <input
+                                    type="text"
+                                    id="player1-league-name"
+                                    placeholder="Name to show in the League"
+                                    required
+                                >
+                            </div>
+
+                        </fieldset>
+
+
+                        <!-- Player 2 -->
+                        <fieldset class="player-form-group">
+
+                            <legend>Player 2</legend>
+
+                            <div class="form-group">
+                                <label for="player2-racer-id">Klavia Racer ID</label>
+                                <input
+                                    type="text"
+                                    id="player2-racer-id"
+                                    placeholder="e.g. 62731"
+                                    required
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player2-username">Klavia Username</label>
+                                <input
+                                    type="text"
+                                    id="player2-username"
+                                    placeholder="e.g. jeps1"
+                                    required
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player2-klavia-name">
+                                    Current Klavia Display Name
+                                </label>
+                                <input
+                                    type="text"
+                                    id="player2-klavia-name"
+                                    placeholder="Name shown on Klavia"
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="player2-league-name">
+                                    League Display Name
+                                </label>
+                                <input
+                                    type="text"
+                                    id="player2-league-name"
+                                    placeholder="Name to show in the League"
+                                    required
+                                >
+                            </div>
+
+                        </fieldset>
+
+
+                        <!-- Form actions -->
+                        <div class="team-form-actions">
+
+                            <button type="submit" id="save-team">
+                                Save Team
+                            </button>
+
+                            <button type="button" id="cancel-team">
+                                Cancel
+                            </button>
+
+                        </div>
+
+                    </form>
+
+
+                    <!-- Registered teams -->
+                    <div id="admin-team-list">
+                        <div class="empty-state">
+                            No teams have been registered yet.
+                        </div>
+                    </div>
+
+                </section>
+
+
+
+                <!-- Schedule management -->
+                <section id="admin-schedule" class="admin-section" hidden>
+                    <h3>Schedule</h3>
+
+                    <p>
+                        Create matchdays and assign fixtures
+                        to each matchday.
+                    </p>
+
+                    <div id="admin-schedule-list">
+                        Matchdays will appear here.
+                    </div>
+                </section>
+
+
+                <!-- Matchday management -->
+                <section id="admin-matchdays" class="admin-section" hidden>
+                    <h3>Matchday Management</h3>
+
+                    <p>
+                        Monitor individual race totals,
+                        combined duo scores, and match results.
+                    </p>
+
+                    <div id="admin-matchday-list">
+                        Matchday controls will appear here.
+                    </div>
+                </section>
+
+
+                <!-- League settings -->
+                <section id="admin-settings" class="admin-section" hidden>
+                    <h3>League Settings</h3>
+
+                    <p>
+                        Manage the league season, race monitoring,
+                        points system, and tiebreakers.
+                    </p>
+
+                </section>
+
+            </div>
+
+        </section>
+
+    </div>
+
+</body>
+</html>
