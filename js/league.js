@@ -1192,6 +1192,147 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
 
+    // =========================================
+    // TEAM MANAGEMENT ACTIONS
+    // =========================================
+
+    async function loadAdminTeams() {
+        if (!adminTeamList) return;
+
+        adminTeamList.textContent = "Loading teams...";
+
+        try {
+            const data = await apiRequest("/api/league/teams");
+            currentTeams = Array.isArray(data.teams) ? data.teams : [];
+
+            adminTeamList.replaceChildren();
+
+            if (currentTeams.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "empty-state";
+                empty.textContent = "No teams have been registered yet.";
+                adminTeamList.appendChild(empty);
+            }
+
+            currentTeams.forEach(team => {
+                const card = document.createElement("div");
+                card.className = "admin-team-card";
+
+                const title = document.createElement("h4");
+                title.textContent = team.name;
+                card.appendChild(title);
+
+                const players = document.createElement("p");
+                players.textContent = (team.players || [])
+                    .map(player =>
+                        `${player.leagueName} (@${player.username})`
+                    )
+                    .join(" · ");
+                card.appendChild(players);
+
+                const editButton = document.createElement("button");
+                editButton.type = "button";
+                editButton.textContent = "Edit";
+                editButton.addEventListener("click", () => {
+                    openEditTeamForm(team);
+                });
+                card.appendChild(editButton);
+
+                const deleteButton = document.createElement("button");
+                deleteButton.type = "button";
+                deleteButton.textContent = "Delete";
+                deleteButton.addEventListener("click", async () => {
+                    if (!confirm(`Delete the team "${team.name}"?`)) {
+                        return;
+                    }
+
+                    deleteButton.disabled = true;
+
+                    try {
+                        await apiRequest(
+                            `/api/league/admin/teams/${team.id}`,
+                            { method: "DELETE" }
+                        );
+
+                        resetTeamForm();
+                        await loadAdminTeams();
+                    } catch (error) {
+                        showTeamError(error.message);
+                        deleteButton.disabled = false;
+                    }
+                });
+                card.appendChild(deleteButton);
+
+                adminTeamList.appendChild(card);
+            });
+
+            if (teamCount) {
+                teamCount.textContent = String(currentTeams.length);
+            }
+
+            if (adminTeamCount) {
+                adminTeamCount.textContent = String(currentTeams.length);
+            }
+
+            if (adminPlayerCount) {
+                adminPlayerCount.textContent = String(
+                    currentTeams.reduce(
+                        (total, team) => total + (team.players || []).length,
+                        0
+                    )
+                );
+            }
+        } catch (error) {
+            console.error("Could not load teams:", error);
+            adminTeamList.textContent = error.message;
+        }
+    }
+
+    if (addTeamButton) {
+        addTeamButton.addEventListener("click", openNewTeamForm);
+    }
+
+    if (cancelTeamButton) {
+        cancelTeamButton.addEventListener("click", resetTeamForm);
+    }
+
+    if (teamForm) {
+        teamForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            clearTeamError();
+
+            const teamId = teamIdInput.value.trim();
+            const saveButton = document.getElementById("save-team");
+
+            if (saveButton) saveButton.disabled = true;
+
+            try {
+                const payload = getTeamFormData();
+
+                await apiRequest(
+                    teamId
+                        ? `/api/league/admin/teams/${teamId}`
+                        : "/api/league/admin/teams",
+                    {
+                        method: teamId ? "PUT" : "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(payload)
+                    }
+                );
+
+                resetTeamForm();
+                await loadAdminTeams();
+            } catch (error) {
+                showTeamError(error.message);
+            } finally {
+                if (saveButton) saveButton.disabled = false;
+            }
+        });
+    }
+
+
     function showLogin() {
         if (adminLoginPanel) adminLoginPanel.hidden = false;
         if (adminDashboard) adminDashboard.hidden = true;
