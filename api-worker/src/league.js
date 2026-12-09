@@ -87,32 +87,28 @@ function validateTeam(body) {
   for (const player of body.players) {
     if (
       !player ||
-      typeof player.racerId !== "string" ||
-      !player.racerId.trim() ||
       typeof player.username !== "string" ||
       !player.username.trim() ||
       typeof player.leagueName !== "string" ||
       !player.leagueName.trim()
     ) {
-      return "Both players need a racer ID, username, and League display name.";
+      return "Both players need a Klavia username and League display name.";
     }
 
     if (
-      player.racerId.length > 50 ||
-      player.username.length > 100 ||
-      player.leagueName.length > 100 ||
-      (typeof player.klaviaName === "string" &&
-        player.klaviaName.length > 100)
+      player.username.trim().length > 100 ||
+      player.leagueName.trim().length > 100
     ) {
       return "One or more player fields are too long.";
     }
   }
 
-  if (
-    body.players[0].racerId.trim() ===
-    body.players[1].racerId.trim()
-  ) {
-    return "The two players must have different racer IDs.";
+  const usernames = body.players.map(player =>
+    player.username.trim().toLowerCase()
+  );
+
+  if (usernames[0] === usernames[1]) {
+    return "The two players must have different Klavia usernames.";
   }
 
   return null;
@@ -160,9 +156,7 @@ export async function handleLeagueRequest(request, env, url) {
           teams.id AS team_id,
           teams.name AS team_name,
           players.id AS player_id,
-          players.racer_id,
           players.klavia_username,
-          players.klavia_display_name,
           players.league_display_name
         FROM teams
         LEFT JOIN players ON players.team_id = teams.id
@@ -184,9 +178,7 @@ export async function handleLeagueRequest(request, env, url) {
         if (row.player_id !== null) {
           teams.get(row.team_id).players.push({
             id: row.player_id,
-            racerId: row.racer_id,
             username: row.klavia_username,
-            klaviaName: row.klavia_display_name,
             leagueName: row.league_display_name
           });
         }
@@ -515,17 +507,20 @@ export async function handleLeagueRequest(request, env, url) {
 
         const duplicate = await env.LEAGUE_DB
           .prepare(`
-            SELECT racer_id
+            SELECT klavia_username
             FROM players
-            WHERE racer_id IN (?, ?)
+            WHERE lower(klavia_username) IN (lower(?), lower(?))
             LIMIT 1
           `)
-          .bind(body.players[0].racerId, body.players[1].racerId)
+          .bind(
+            body.players[0].username.trim(),
+            body.players[1].username.trim()
+          )
           .first();
 
         if (duplicate) {
           return jsonResponse({
-            error: `Racer ID ${duplicate.racer_id} is already registered.`
+            error: `Klavia username @${duplicate.klavia_username} is already registered.`
           }, 409, request);
         }
 
@@ -538,20 +533,16 @@ export async function handleLeagueRequest(request, env, url) {
             env.LEAGUE_DB.prepare(`
               INSERT INTO players (
                 team_id,
-                racer_id,
                 klavia_username,
-                klavia_display_name,
                 league_display_name
               )
               VALUES (
                 (SELECT id FROM teams WHERE name = ?),
-                ?, ?, ?, ?
+                ?, ?
               )
             `).bind(
               body.name.trim(),
-              player.racerId.trim(),
               player.username.trim(),
-              player.klaviaName?.trim() || null,
               player.leagueName.trim()
             )
           )
@@ -566,7 +557,7 @@ export async function handleLeagueRequest(request, env, url) {
         console.error("Team creation failed:", error);
 
         return jsonResponse({
-          error: "Could not create team. Check that the team name and racer IDs are unique."
+          error: "Could not create team. Check that the team name and Klavia usernames are unique."
         }, 409, request);
       }
     }
@@ -599,50 +590,66 @@ export async function handleLeagueRequest(request, env, url) {
 
         const duplicate = await env.LEAGUE_DB
           .prepare(`
-            SELECT racer_id
+            SELECT klavia_username
             FROM players
-            WHERE racer_id IN (?, ?)
+            WHERE lower(klavia_username) IN (lower(?), lower(?))
               AND team_id != ?
             LIMIT 1
           `)
           .bind(
-            body.players[0].racerId,
-            body.players[1].racerId,
+            body.players[0].username.trim(),
+            body.players[1].username.trim(),
             teamId
           )
           .first();
 
         if (duplicate) {
           return jsonResponse({
-            error: `Racer ID ${duplicate.racer_id} is already registered.`
+            error: `Klavia username @${duplicate.klavia_username} is already registered.`
           }, 409, request);
         }
+
+        const existingPlayers = await env.LEAGUE_DB
+          .prepare(`
+            SELECT id
+            FROM players
+            WHERE team_id = ?
+            ORDER BY id
+          `)
+          .bind(teamId)
+          .all();
+
+        if (existingPlayers.results.length !== 2) {
+          return jsonResponse({
+            error: "This team does not have exactly two registered players."
+          }, 409, request);
+        }
+
+        const playerIds = existingPlayers.results.map(row => row.id);
 
         await env.LEAGUE_DB.batch([
           env.LEAGUE_DB.prepare(
             "UPDATE teams SET name = ? WHERE id = ?"
           ).bind(body.name.trim(), teamId),
 
-          env.LEAGUE_DB.prepare(
-            "DELETE FROM players WHERE team_id = ?"
-          ).bind(teamId),
-
-          ...body.players.map(player =>
+          ...playerIds.map(playerId =>
             env.LEAGUE_DB.prepare(`
-              INSERT INTO players (
-                team_id,
-                racer_id,
-                klavia_username,
-                klavia_display_name,
-                league_display_name
-              )
-              VALUES (?, ?, ?, ?, ?)
+              UPDATE players
+              SET klavia_username = ?
+              WHERE id = ?
+            `).bind(`__league_tmp_${teamId}_${playerId}`, playerId)
+          ),
+
+          ...body.players.map((player, index) =>
+            env.LEAGUE_DB.prepare(`
+              UPDATE players
+              SET klavia_username = ?,
+                  league_display_name = ?
+              WHERE id = ?
             `).bind(
-              teamId,
-              player.racerId.trim(),
               player.username.trim(),
-              player.klaviaName?.trim() || null,
-              player.leagueName.trim()
+              player.leagueName.trim(),
+              playerIds[index]
             )
           )
         ]);
@@ -656,7 +663,7 @@ export async function handleLeagueRequest(request, env, url) {
         console.error("Team update failed:", error);
 
         return jsonResponse({
-          error: "Could not update team. Check that the team name and racer IDs are unique."
+          error: "Could not update team. Check that the team name and Klavia usernames are unique."
         }, 409, request);
       }
     }
@@ -1351,11 +1358,11 @@ export async function runLeagueAutomation(env, scheduledTime = Date.now()) {
       const currentCounts = new Map();
 
       for (const racer of racers) {
-        const id = String(racer.racerId ?? "");
+        const username = String(racer.userName ?? "").trim().toLowerCase();
         const count = Number(racer.races);
 
-        if (id && Number.isFinite(count) && count >= 0) {
-          currentCounts.set(id, Math.floor(count));
+        if (username && Number.isFinite(count) && count >= 0) {
+          currentCounts.set(username, Math.floor(count));
         }
       }
 
@@ -1366,7 +1373,7 @@ export async function runLeagueAutomation(env, scheduledTime = Date.now()) {
           f.home_team_id,
           f.away_team_id,
           p.id AS player_id,
-          p.racer_id
+          p.klavia_username
         FROM fixtures f
         JOIN matchdays m ON m.id = f.matchday_id
         JOIN players p
@@ -1382,9 +1389,11 @@ export async function runLeagueAutomation(env, scheduledTime = Date.now()) {
         fixtureIds.add(row.fixture_id);
 
         // Don't interpret a missing leaderboard entry as zero races.
-        if (!currentCounts.has(String(row.racer_id))) continue;
+        const username = String(row.klavia_username ?? "").trim().toLowerCase();
 
-        const current = currentCounts.get(String(row.racer_id));
+        if (!currentCounts.has(username)) continue;
+
+        const current = currentCounts.get(username);
 
         const previous = await env.LEAGUE_DB.prepare(`
           SELECT last_races

@@ -1074,20 +1074,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function getPlayerFields(number) {
         return {
-            racerId: document.getElementById(
-                `player${number}-racer-id`
-            ),
             username: document.getElementById(
                 `player${number}-username`
-            ),
-            klaviaName: document.getElementById(
-                `player${number}-klavia-name`
             ),
             leagueName: document.getElementById(
                 `player${number}-league-name`
             )
         };
     }
+
 
     function showTeamError(message) {
         let error = document.getElementById("admin-team-error");
@@ -1164,9 +1159,7 @@ document.addEventListener("DOMContentLoaded", () => {
         team.players.forEach((player, index) => {
             const fields = getPlayerFields(index + 1);
 
-            fields.racerId.value = player.racerId || "";
             fields.username.value = player.username || "";
-            fields.klaviaName.value = player.klaviaName || "";
             fields.leagueName.value = player.leagueName || "";
         });
 
@@ -1183,6 +1176,7 @@ document.addEventListener("DOMContentLoaded", () => {
         teamNameInput?.focus();
     }
 
+
     function getTeamFormData() {
         return {
             name: teamNameInput.value.trim(),
@@ -1190,217 +1184,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 const fields = getPlayerFields(number);
 
                 return {
-                    racerId: fields.racerId.value.trim(),
                     username: fields.username.value.trim(),
-                    klaviaName: fields.klaviaName.value.trim(),
                     leagueName: fields.leagueName.value.trim()
                 };
             })
         };
     }
 
-    // =========================================
-    // LOAD AND DISPLAY TEAMS
-    // =========================================
-
-    async function loadAdminTeams() {
-        if (!adminTeamList) return;
-
-        try {
-            const data = await apiRequest("/api/league/teams");
-
-            currentTeams = data.teams || [];
-
-            adminTeamList.replaceChildren();
-
-            if (teamCount) {
-                teamCount.textContent = `${currentTeams.length} / 20 teams`;
-            }
-
-            if (adminTeamCount) {
-                adminTeamCount.textContent = currentTeams.length;
-            }
-
-            if (adminPlayerCount) {
-                adminPlayerCount.textContent = currentTeams.reduce(
-                    (total, team) => total + team.players.length,
-                    0
-                );
-            }
-
-            if (addTeamButton) {
-                addTeamButton.disabled = currentTeams.length >= 20;
-            }
-
-            if (currentTeams.length === 0) {
-                const empty = document.createElement("div");
-                empty.className = "empty-state";
-                empty.textContent = "No teams have been registered yet.";
-
-                adminTeamList.appendChild(empty);
-                return;
-            }
-
-            currentTeams.forEach(team => {
-                const card = document.createElement("div");
-                card.className = "admin-team-item";
-
-                const info = document.createElement("div");
-                info.className = "admin-team-info";
-
-                const heading = document.createElement("h4");
-                heading.textContent = team.name;
-
-                const playerList = document.createElement("div");
-                playerList.className = "admin-player-list";
-
-                team.players.forEach(player => {
-                    const playerLine = document.createElement("p");
-
-                    playerLine.textContent =
-                        `${player.leagueName} (@${player.username})`;
-
-                    playerList.appendChild(playerLine);
-                });
-
-                info.append(heading, playerList);
-
-                const actions = document.createElement("div");
-                actions.className = "admin-team-actions";
-
-                const editButton = document.createElement("button");
-                editButton.type = "button";
-                editButton.textContent = "Edit";
-                editButton.dataset.action = "edit";
-                editButton.dataset.teamId = team.id;
-
-                const deleteButton = document.createElement("button");
-                deleteButton.type = "button";
-                deleteButton.textContent = "Delete";
-                deleteButton.dataset.action = "delete";
-                deleteButton.dataset.teamId = team.id;
-
-                actions.append(editButton, deleteButton);
-                card.append(info, actions);
-                adminTeamList.appendChild(card);
-            });
-
-        } catch (error) {
-            console.error("Could not load admin teams:", error);
-            adminTeamList.textContent = error.message;
-        }
-    }
-
-    // =========================================
-    // ADD TEAM
-    // =========================================
-
-    if (addTeamButton) {
-        addTeamButton.addEventListener("click", openNewTeamForm);
-    }
-
-    if (cancelTeamButton) {
-        cancelTeamButton.addEventListener("click", resetTeamForm);
-    }
-
-    if (teamForm) {
-        teamForm.addEventListener("submit", async event => {
-            event.preventDefault();
-            clearTeamError();
-
-            const body = getTeamFormData();
-            const teamId = teamIdInput.value;
-
-            const saveButton = document.getElementById("save-team");
-
-            if (saveButton) saveButton.disabled = true;
-
-            try {
-                const isEditing = Boolean(teamId);
-
-                await apiRequest(
-                    isEditing
-                        ? `/api/league/admin/teams/${teamId}`
-                        : "/api/league/admin/teams",
-                    {
-                        method: isEditing ? "PUT" : "POST",
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        body: JSON.stringify(body)
-                    }
-                );
-
-                resetTeamForm();
-                await loadAdminTeams();
-                await loadLeagueTeams();
-
-            } catch (error) {
-                showTeamError(error.message);
-
-            } finally {
-                if (saveButton) saveButton.disabled = false;
-            }
-        });
-    }
-
-    // =========================================
-    // EDIT AND DELETE TEAMS
-    // =========================================
-
-    if (adminTeamList) {
-        adminTeamList.addEventListener("click", async event => {
-            const button = event.target.closest("button[data-action]");
-
-            if (!button) return;
-
-            const teamId = button.dataset.teamId;
-            const action = button.dataset.action;
-
-            const team = currentTeams.find(
-                item => String(item.id) === String(teamId)
-            );
-
-            if (!team) return;
-
-            if (action === "edit") {
-                openEditTeamForm(team);
-                return;
-            }
-
-            if (action === "delete") {
-                const confirmed = confirm(
-                    `Delete "${team.name}"? This will also delete its player records.`
-                );
-
-                if (!confirmed) return;
-
-                button.disabled = true;
-
-                try {
-                    await apiRequest(
-                        `/api/league/admin/teams/${teamId}`,
-                        { method: "DELETE" }
-                    );
-
-                    if (teamIdInput.value === String(teamId)) {
-                        resetTeamForm();
-                    }
-
-                    await loadAdminTeams();
-                    await loadLeagueTeams();
-
-                } catch (error) {
-                    alert(error.message);
-                    button.disabled = false;
-                }
-            }
-        });
-    }
-
-    // =========================================
-    // ADMIN LOGIN / SESSION
-    // =========================================
 
     function showLogin() {
         if (adminLoginPanel) adminLoginPanel.hidden = false;
