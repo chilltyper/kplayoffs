@@ -692,6 +692,148 @@ export async function handleLeagueRequest(request, env, url) {
     }, 405, request);
   }
 
+    // =========================================
+  // ADMIN MATCHDAY DETAILS
+  // =========================================
+
+  if (
+    url.pathname === "/api/league/admin/matchdays" &&
+    request.method === "GET"
+  ) {
+    const origin = request.headers.get("Origin");
+
+    if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+      return jsonResponse({
+        error: "Origin not allowed."
+      }, 403, request);
+    }
+
+    const token = getCookie(request, "league_session");
+    const authenticated = await verifySession(token, env);
+
+    if (!authenticated) {
+      return jsonResponse({
+        error: "Admin authentication required."
+      }, 401, request);
+    }
+
+    try {
+      const result = await env.LEAGUE_DB.prepare(`
+        SELECT
+          m.id AS matchday_id,
+          m.matchday_number,
+          m.starts_at,
+          m.ends_at,
+          m.status AS matchday_status,
+
+          f.id AS fixture_id,
+          f.status AS fixture_status,
+          f.home_races,
+          f.away_races,
+
+          home.id AS home_id,
+          home.name AS home_name,
+          away.id AS away_id,
+          away.name AS away_name,
+
+          p.id AS player_id,
+          p.team_id,
+          p.league_display_name,
+          COALESCE(rt.races, 0) AS player_races
+
+        FROM matchdays m
+        LEFT JOIN fixtures f
+          ON f.matchday_id = m.id
+        LEFT JOIN teams home
+          ON home.id = f.home_team_id
+        LEFT JOIN teams away
+          ON away.id = f.away_team_id
+        LEFT JOIN players p
+          ON p.team_id IN (home.id, away.id)
+        LEFT JOIN race_totals rt
+          ON rt.fixture_id = f.id
+          AND rt.player_id = p.id
+
+        ORDER BY
+          m.matchday_number,
+          f.id,
+          p.team_id,
+          p.id
+      `).all();
+
+      const matchdays = new Map();
+
+      for (const row of result.results) {
+        if (!matchdays.has(row.matchday_id)) {
+          matchdays.set(row.matchday_id, {
+            id: row.matchday_id,
+            number: row.matchday_number,
+            startsAt: row.starts_at,
+            endsAt: row.ends_at,
+            status: row.matchday_status,
+            fixtures: []
+          });
+        }
+
+        if (row.fixture_id === null) continue;
+
+        const matchday = matchdays.get(row.matchday_id);
+
+        let fixture = matchday.fixtures.find(
+          item => item.id === row.fixture_id
+        );
+
+        if (!fixture) {
+          fixture = {
+            id: row.fixture_id,
+            status: row.fixture_status,
+            homeRaces: row.home_races,
+            awayRaces: row.away_races,
+            home: {
+              id: row.home_id,
+              name: row.home_name,
+              players: []
+            },
+            away: {
+              id: row.away_id,
+              name: row.away_name,
+              players: []
+            }
+          };
+
+          matchday.fixtures.push(fixture);
+        }
+
+        if (row.player_id !== null) {
+          const team = row.team_id === row.home_id
+            ? fixture.home
+            : fixture.away;
+
+          if (!team.players.some(
+            player => player.id === row.player_id
+          )) {
+            team.players.push({
+              id: row.player_id,
+              leagueName: row.league_display_name,
+              races: row.player_races
+            });
+          }
+        }
+      }
+
+      return jsonResponse({
+        matchdays: Array.from(matchdays.values())
+      }, 200, request);
+
+    } catch (error) {
+      console.error("Admin matchday query failed:", error);
+
+      return jsonResponse({
+        error: "Could not load matchday details."
+      }, 500, request);
+    }
+  }
+
   // =========================================
   // PUBLIC SCHEDULE
   // =========================================

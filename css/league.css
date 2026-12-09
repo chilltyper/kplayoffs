@@ -1283,3 +1283,49 @@
         gap: 0;
     }
 }
+
+/* =========================================
+   MATCHDAY MANAGEMENT
+   ========================================= */
+
+#admin-matchday-list > p {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.matchday-admin-status {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.matchday-admin-fixture {
+    padding: 16px;
+    margin: 12px 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+}
+
+.matchday-admin-fixture h4 {
+    margin: 0 0 8px;
+    font-size: 14px;
+}
+
+.matchday-admin-score {
+    font-size: 20px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.matchday-admin-fixture h5 {
+    margin: 16px 0 6px;
+    font-size: 12px;
+}
+
+.matchday-player-races {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.8;
+}

@@ -297,7 +297,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (tabName === "schedule") {
                 loadAdminSchedule();
             }
-
+            if (tabName === "matchdays") {
+                loadAdminMatchdays();
+            }
             if (tabName === "settings") {
                 loadAdminSettings();
             }
@@ -455,6 +457,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const adminScheduleList = document.getElementById(
         "admin-schedule-list"
+    );
+
+    const adminMatchdayList = document.getElementById(
+        "admin-matchday-list"
     );
 
     const adminMatchdayCount = document.getElementById(
@@ -759,6 +765,127 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         adminScheduleList.append(description, form);
+    }
+
+        // =========================================
+    // MATCHDAY MANAGEMENT
+    // =========================================
+
+    function renderAdminMatchdays(matchdays) {
+        if (!adminMatchdayList) return;
+
+        adminMatchdayList.replaceChildren();
+
+        if (!matchdays.length) {
+            adminMatchdayList.textContent =
+                "No matchdays have been generated yet.";
+            return;
+        }
+
+        const summary = document.createElement("p");
+
+        const fixtureCount = matchdays.reduce(
+            (total, day) => total + day.fixtures.length,
+            0
+        );
+
+        summary.textContent =
+            `${matchdays.length} matchdays · ${fixtureCount} fixtures`;
+
+        adminMatchdayList.appendChild(summary);
+
+        matchdays.forEach(matchday => {
+            const details = document.createElement("details");
+            details.className = "admin-matchday-card";
+
+            const heading = document.createElement("summary");
+            heading.textContent =
+                `Matchday ${matchday.number} · ${
+                    formatMatchdayRange(matchday)
+                }`;
+
+            const status = document.createElement("p");
+            status.className = "matchday-admin-status";
+            status.textContent =
+                `Status: ${matchday.status}`;
+
+            details.append(heading, status);
+
+            if (!matchday.fixtures.length) {
+                const empty = document.createElement("p");
+                empty.textContent = "No fixtures in this matchday.";
+                details.appendChild(empty);
+            }
+
+            matchday.fixtures.forEach(fixture => {
+                const card = document.createElement("div");
+                card.className = "matchday-admin-fixture";
+
+                const title = document.createElement("h4");
+                title.textContent =
+                    `${fixture.home.name} vs ${fixture.away.name}`;
+
+                const score = document.createElement("p");
+                score.className = "matchday-admin-score";
+                score.textContent =
+                    `${fixture.homeRaces} – ${fixture.awayRaces}`;
+
+                const fixtureStatus = document.createElement("p");
+                fixtureStatus.textContent =
+                    `Fixture status: ${fixture.status}`;
+
+                card.append(title, score, fixtureStatus);
+
+                [
+                    ["Home", fixture.home],
+                    ["Away", fixture.away]
+                ].forEach(([side, team]) => {
+                    const teamHeading = document.createElement("h5");
+                    teamHeading.textContent = `${side} · ${team.name}`;
+                    card.appendChild(teamHeading);
+
+                    const list = document.createElement("ul");
+                    list.className = "matchday-player-races";
+
+                    team.players.forEach(player => {
+                        const item = document.createElement("li");
+                        item.textContent =
+                            `${player.leagueName}: ${player.races} races`;
+                        list.appendChild(item);
+                    });
+
+                    if (!team.players.length) {
+                        const item = document.createElement("li");
+                        item.textContent = "No registered players.";
+                        list.appendChild(item);
+                    }
+
+                    card.appendChild(list);
+                });
+
+                details.appendChild(card);
+            });
+
+            adminMatchdayList.appendChild(details);
+        });
+    }
+
+    async function loadAdminMatchdays() {
+        if (!adminMatchdayList) return;
+
+        adminMatchdayList.textContent = "Loading matchdays…";
+
+        try {
+            const data = await apiRequest(
+                "/api/league/admin/matchdays"
+            );
+
+            renderAdminMatchdays(data.matchdays || []);
+
+        } catch (error) {
+            console.error("Could not load matchdays:", error);
+            adminMatchdayList.textContent = error.message;
+        }
     }
 
     function renderAdminSchedule() {
