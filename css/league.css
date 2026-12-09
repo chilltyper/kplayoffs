@@ -1357,3 +1357,154 @@
     margin: 0;
     font-size: 0.9rem;
 }
+
+/* =========================================
+   KLAVIA TOP-40 BULK IMPORTER
+   ========================================= */
+
+#bulk-import {
+    margin: 0 0 24px;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+}
+
+.bulk-import-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.bulk-import-heading h4 {
+    margin: 0 0 6px;
+    font-size: 15px;
+}
+
+.bulk-import-heading p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+#pull-top-40,
+#validate-bulk-import,
+#submit-bulk-import {
+    padding: 10px 14px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+#pull-top-40,
+#submit-bulk-import {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+#pull-top-40:hover,
+#submit-bulk-import:not(:disabled):hover {
+    filter: brightness(0.92);
+}
+
+#validate-bulk-import:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+#pull-top-40:disabled,
+#validate-bulk-import:disabled,
+#submit-bulk-import:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#bulk-import-status {
+    margin: 14px 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+#bulk-import-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.bulk-import-team {
+    padding: 15px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.bulk-import-team h5 {
+    margin: 0 0 12px;
+    font-size: 12px;
+}
+
+.bulk-import-fields {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.bulk-import-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.bulk-import-fields input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11px;
+}
+
+.bulk-import-fields input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+#bulk-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 15px;
+}
+
+@media (max-width: 950px) {
+    .bulk-import-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 520px) {
+    #bulk-import {
+        padding: 14px;
+    }
+
+    .bulk-import-fields {
+        grid-template-columns: 1fr;
+    }
+}

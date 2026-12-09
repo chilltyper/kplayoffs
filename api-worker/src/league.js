@@ -448,6 +448,239 @@ export async function handleLeagueRequest(request, env, url) {
   // PROTECTED TEAM MANAGEMENT
   // =========================================
 
+
+  // =========================================
+  // PROTECTED KLAVIA BULK IMPORT
+  // =========================================
+
+  const bulkImportPath = url.pathname;
+
+  if (
+    bulkImportPath === "/api/league/admin/import/top-players" ||
+    bulkImportPath === "/api/league/admin/teams/bulk"
+  ) {
+    const origin = request.headers.get("Origin");
+
+    if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+      return jsonResponse({ error: "Origin not allowed." }, 403, request);
+    }
+
+    const token = getCookie(request, "league_session");
+    const authenticated = await verifySession(token, env);
+
+    if (!authenticated) {
+      return jsonResponse({ error: "Admin authentication required." }, 401, request);
+    }
+
+    // Fetch the top 40 season racers directly from Klavia.
+    if (
+      bulkImportPath === "/api/league/admin/import/top-players" &&
+      request.method === "GET"
+    ) {
+      if (!env.KLAVIA_API_TOKEN) {
+        return jsonResponse({ error: "Klavia API token is not configured." }, 500, request);
+      }
+
+      try {
+        const response = await fetch(
+          "https://klavia.io/api/v1/leaderboards/races?tp=season",
+          {
+            headers: {
+              "Accept": "application/json",
+              "Authorization": `Bearer ${env.KLAVIA_API_TOKEN}`
+            }
+          }
+        );
+
+        if (!response.ok) {
+          return jsonResponse({
+            error: "Klavia leaderboard request failed.",
+            upstreamStatus: response.status
+          }, 502, request);
+        }
+
+        const payload = await response.json();
+        const racers = payload?.data?.topRacers;
+
+        if (!Array.isArray(racers)) {
+          return jsonResponse({
+            error: "Unexpected Klavia leaderboard response."
+          }, 502, request);
+        }
+
+        const players = racers.slice(0, 40).map((racer, index) => ({
+          rank: racer.rank ?? index + 1,
+          username: String(racer.userName || "").trim(),
+          displayName: String(racer.displayName || racer.userName || "").trim(),
+          races: racer.races ?? 0
+        }));
+
+        if (players.length !== 40 || players.some(player => !player.username)) {
+          return jsonResponse({
+            error: `Expected 40 valid leaderboard players, received ${players.length}.`
+          }, 502, request);
+        }
+
+        return jsonResponse({ players }, 200, request);
+      } catch (error) {
+        console.error("Klavia bulk-import leaderboard request failed:", error);
+        return jsonResponse({
+          error: "Could not retrieve the Klavia leaderboard."
+        }, 500, request);
+      }
+    }
+
+    // Import all 20 duos as one database batch.
+    if (
+      bulkImportPath === "/api/league/admin/teams/bulk" &&
+      request.method === "POST"
+    ) {
+      let body;
+
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: "Invalid JSON request." }, 400, request);
+      }
+
+      if (!Array.isArray(body?.teams) || body.teams.length !== 20) {
+        return jsonResponse({
+          error: "The bulk import must contain exactly 20 teams."
+        }, 400, request);
+      }
+
+      const teamNames = new Set();
+      const usernames = new Set();
+
+      for (let index = 0; index < body.teams.length; index++) {
+        const team = body.teams[index];
+        const validation = validateTeam(team);
+
+        if (validation) {
+          return jsonResponse({
+            error: `Team ${index + 1}: ${validation}`
+          }, 400, request);
+        }
+
+        const teamName = team.name.trim().toLowerCase();
+
+        if (teamNames.has(teamName)) {
+          return jsonResponse({
+            error: `Duplicate team name: ${team.name.trim()}`
+          }, 400, request);
+        }
+
+        teamNames.add(teamName);
+
+        for (const player of team.players) {
+          const username = player.username.trim().toLowerCase();
+
+          if (usernames.has(username)) {
+            return jsonResponse({
+              error: `Duplicate Klavia username: @${player.username.trim()}`
+            }, 400, request);
+          }
+
+          usernames.add(username);
+        }
+      }
+
+      try {
+        const count = await env.LEAGUE_DB
+          .prepare("SELECT COUNT(*) AS total FROM teams")
+          .first();
+
+        if ((count?.total || 0) + body.teams.length > 20) {
+          return jsonResponse({
+            error: `Only ${20 - (count?.total || 0)} team slots remain.`
+          }, 400, request);
+        }
+
+        const existingPlayer = await env.LEAGUE_DB
+          .prepare(`
+            SELECT klavia_username
+            FROM players
+            WHERE lower(klavia_username) IN (${Array(40).fill("lower(?)").join(", ")})
+            LIMIT 1
+          `)
+          .bind(...body.teams.flatMap(team =>
+            team.players.map(player => player.username.trim())
+          ))
+          .first();
+
+        if (existingPlayer) {
+          return jsonResponse({
+            error: `Klavia username @${existingPlayer.klavia_username} is already registered.`
+          }, 409, request);
+        }
+
+        const existingTeam = await env.LEAGUE_DB
+          .prepare(`
+            SELECT name
+            FROM teams
+            WHERE lower(name) IN (${Array(20).fill("lower(?)").join(", ")})
+            LIMIT 1
+          `)
+          .bind(...body.teams.map(team => team.name.trim()))
+          .first();
+
+        if (existingTeam) {
+          return jsonResponse({
+            error: `Team name "${existingTeam.name}" is already registered.`
+          }, 409, request);
+        }
+
+        const statements = [];
+
+        for (const team of body.teams) {
+          const teamName = team.name.trim();
+
+          statements.push(
+            env.LEAGUE_DB.prepare(
+              "INSERT INTO teams (name) VALUES (?)"
+            ).bind(teamName)
+          );
+
+          for (const player of team.players) {
+            statements.push(
+              env.LEAGUE_DB.prepare(`
+                INSERT INTO players (
+                  team_id,
+                  klavia_username,
+                  league_display_name
+                )
+                VALUES (
+                  (SELECT id FROM teams WHERE name = ?),
+                  ?, ?
+                )
+              `).bind(
+                teamName,
+                player.username.trim(),
+                player.leagueName.trim()
+              )
+            );
+          }
+        }
+
+        await env.LEAGUE_DB.batch(statements);
+
+        return jsonResponse({
+          ok: true,
+          importedTeams: body.teams.length,
+          importedPlayers: usernames.size
+        }, 201, request);
+
+      } catch (error) {
+        console.error("Bulk team import failed:", error);
+        return jsonResponse({
+          error: "Bulk import failed. No teams were imported. Check for duplicate names or usernames."
+        }, 409, request);
+      }
+    }
+
+    return jsonResponse({ error: "Method not allowed." }, 405, request);
+  }
+
   const teamRoute = url.pathname.match(
     /^\/api\/league\/admin\/teams(?:\/(\d+))?$/
   );

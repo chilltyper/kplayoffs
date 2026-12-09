@@ -320,6 +320,31 @@
                         + Add Team
                     </button>
 
+                    <!-- Klavia top-40 bulk importer -->
+                    <div id="bulk-import">
+                        <div class="bulk-import-heading">
+                            <div>
+                                <h4>Import Top 40 Players</h4>
+                                <p>Pull the season races leaderboard and organize players into 20 editable duos.</p>
+                            </div>
+                            <button type="button" id="pull-top-40">
+                                Pull Top 40 from Klavia
+                            </button>
+                        </div>
+
+                        <p id="bulk-import-status" role="status" aria-live="polite"></p>
+                        <div id="bulk-import-rows"></div>
+
+                        <div id="bulk-import-actions" hidden>
+                            <button type="button" id="validate-bulk-import">
+                                Validate 20 Teams
+                            </button>
+                            <button type="button" id="submit-bulk-import" disabled>
+                                Import 20 Teams
+                            </button>
+                        </div>
+                    </div>
+
 
                     <!-- Team creation / editing form -->
                     <form id="team-form" hidden>

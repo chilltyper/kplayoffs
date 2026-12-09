@@ -1176,6 +1176,272 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let currentTeams = [];
 
+    // =========================================
+    // KLAVIA TOP-40 BULK TEAM IMPORTER
+    // =========================================
+
+    const pullTop40Button = document.getElementById("pull-top-40");
+    const bulkImportStatus = document.getElementById("bulk-import-status");
+    const bulkImportRows = document.getElementById("bulk-import-rows");
+    const bulkImportActions = document.getElementById("bulk-import-actions");
+    const validateBulkImportButton = document.getElementById("validate-bulk-import");
+    const submitBulkImportButton = document.getElementById("submit-bulk-import");
+
+    let bulkImportValidated = false;
+
+    function setBulkImportStatus(message) {
+        if (bulkImportStatus) bulkImportStatus.textContent = message;
+    }
+
+    function invalidateBulkImport() {
+        bulkImportValidated = false;
+        if (submitBulkImportButton) submitBulkImportButton.disabled = true;
+    }
+
+    function createBulkImportInput(labelText, value, teamIndex, field, maxLength) {
+        const label = document.createElement("label");
+        label.textContent = labelText;
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = value || "";
+        input.maxLength = maxLength;
+        input.dataset.teamIndex = String(teamIndex);
+        input.dataset.field = field;
+        input.autocomplete = "off";
+
+        label.appendChild(input);
+        return label;
+    }
+
+    function renderBulkImportTeams(teams) {
+        if (!bulkImportRows) return;
+
+        bulkImportRows.replaceChildren();
+
+        teams.forEach((team, index) => {
+            const card = document.createElement("div");
+            card.className = "bulk-import-team";
+
+            const heading = document.createElement("h5");
+            heading.textContent = `Duo ${index + 1}`;
+            card.appendChild(heading);
+
+            const fields = document.createElement("div");
+            fields.className = "bulk-import-fields";
+
+            fields.appendChild(createBulkImportInput(
+                "Team name", team.name, index, "name", 40
+            ));
+
+            fields.appendChild(createBulkImportInput(
+                "Player 1 — Klavia username",
+                team.players[0].username, index, "p1username", 100
+            ));
+            fields.appendChild(createBulkImportInput(
+                "Player 1 — League display name",
+                team.players[0].leagueName, index, "p1leagueName", 100
+            ));
+
+            fields.appendChild(createBulkImportInput(
+                "Player 2 — Klavia username",
+                team.players[1].username, index, "p2username", 100
+            ));
+            fields.appendChild(createBulkImportInput(
+                "Player 2 — League display name",
+                team.players[1].leagueName, index, "p2leagueName", 100
+            ));
+
+            card.appendChild(fields);
+            bulkImportRows.appendChild(card);
+        });
+    }
+
+    function collectBulkImportTeams() {
+        const teams = Array.from({ length: 20 }, (_, index) => ({
+            name: "",
+            players: [
+                { username: "", leagueName: "" },
+                { username: "", leagueName: "" }
+            ]
+        }));
+
+        if (!bulkImportRows) return teams;
+
+        bulkImportRows.querySelectorAll("[data-field]").forEach(input => {
+            const index = Number(input.dataset.teamIndex);
+            const field = input.dataset.field;
+            const value = input.value.trim();
+
+            if (!teams[index]) return;
+
+            if (field === "name") teams[index].name = value;
+            if (field === "p1username") teams[index].players[0].username = value;
+            if (field === "p1leagueName") teams[index].players[0].leagueName = value;
+            if (field === "p2username") teams[index].players[1].username = value;
+            if (field === "p2leagueName") teams[index].players[1].leagueName = value;
+        });
+
+        return teams;
+    }
+
+    function validateBulkImportTeams(teams) {
+        if (teams.length !== 20) return "Exactly 20 teams are required.";
+        if (currentTeams.length !== 0) {
+            return "Bulk import requires an empty league. Existing teams have not been changed.";
+        }
+
+        const teamNames = new Set();
+        const usernames = new Set();
+
+        for (let i = 0; i < teams.length; i++) {
+            const team = teams[i];
+            const teamName = team.name.trim().toLowerCase();
+
+            if (!team.name || team.name.length > 40) {
+                return `Duo ${i + 1}: enter a team name (maximum 40 characters).`;
+            }
+            if (teamNames.has(teamName)) {
+                return `Duo ${i + 1}: team name "${team.name}" is duplicated.`;
+            }
+            teamNames.add(teamName);
+
+            for (let j = 0; j < 2; j++) {
+                const player = team.players[j];
+                const label = `Duo ${i + 1}, Player ${j + 1}`;
+
+                if (!player.username || player.username.length > 100) {
+                    return `${label}: enter a Klavia username (maximum 100 characters).`;
+                }
+                if (!player.leagueName || player.leagueName.length > 100) {
+                    return `${label}: enter a League display name (maximum 100 characters).`;
+                }
+
+                const username = player.username.toLowerCase();
+                if (usernames.has(username)) {
+                    return `${label}: username "${player.username}" is used more than once.`;
+                }
+                usernames.add(username);
+            }
+        }
+
+        return null;
+    }
+
+    if (pullTop40Button) {
+        pullTop40Button.addEventListener("click", async () => {
+            pullTop40Button.disabled = true;
+            invalidateBulkImport();
+            setBulkImportStatus("Loading the Klavia season races leaderboard...");
+
+            try {
+                if (currentTeams.length > 0) {
+                    throw new Error("Bulk import requires an empty league. Existing teams have not been changed.");
+                }
+
+                const data = await apiRequest("/api/league/admin/import/top-players");
+                if (!Array.isArray(data.players) || data.players.length !== 40) {
+                    throw new Error("Klavia did not return exactly 40 players.");
+                }
+
+                const teams = [];
+                for (let i = 0; i < 40; i += 2) {
+                    const first = data.players[i];
+                    const second = data.players[i + 1];
+
+                    teams.push({
+                        name: `Team ${teams.length + 1}`,
+                        players: [
+                            {
+                                username: first.username || "",
+                                leagueName: first.displayName || first.username || ""
+                            },
+                            {
+                                username: second.username || "",
+                                leagueName: second.displayName || second.username || ""
+                            }
+                        ]
+                    });
+                }
+
+                renderBulkImportTeams(teams);
+                if (bulkImportActions) bulkImportActions.hidden = false;
+
+                setBulkImportStatus(
+                    "Loaded the top 40. Edit team names, player pairings, and League display names, then validate."
+                );
+            } catch (error) {
+                setBulkImportStatus(error.message);
+            } finally {
+                pullTop40Button.disabled = false;
+            }
+        });
+    }
+
+    if (bulkImportRows) {
+        bulkImportRows.addEventListener("input", invalidateBulkImport);
+    }
+
+    if (validateBulkImportButton) {
+        validateBulkImportButton.addEventListener("click", () => {
+            const teams = collectBulkImportTeams();
+            const error = validateBulkImportTeams(teams);
+
+            if (error) {
+                invalidateBulkImport();
+                setBulkImportStatus(error);
+                return;
+            }
+
+            bulkImportValidated = true;
+            if (submitBulkImportButton) submitBulkImportButton.disabled = false;
+            setBulkImportStatus("Validation passed: 20 teams and 40 unique players. Ready to import.");
+        });
+    }
+
+    if (submitBulkImportButton) {
+        submitBulkImportButton.addEventListener("click", async () => {
+            if (!bulkImportValidated) return;
+
+            const teams = collectBulkImportTeams();
+            const error = validateBulkImportTeams(teams);
+
+            if (error) {
+                invalidateBulkImport();
+                setBulkImportStatus(error);
+                return;
+            }
+
+            submitBulkImportButton.disabled = true;
+            validateBulkImportButton.disabled = true;
+            setBulkImportStatus("Importing all 20 teams...");
+
+            try {
+                const result = await apiRequest("/api/league/admin/teams/bulk", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ teams })
+                });
+
+                bulkImportValidated = false;
+                setBulkImportStatus(
+                    `Success! Imported ${result.importedTeams} teams and ${result.importedPlayers} players.`
+                );
+
+                if (bulkImportRows) bulkImportRows.replaceChildren();
+                if (bulkImportActions) bulkImportActions.hidden = true;
+                if (validateBulkImportButton) validateBulkImportButton.disabled = false;
+                if (pullTop40Button) pullTop40Button.disabled = true;
+
+                await window.loadAdminTeams();
+            } catch (error) {
+                setBulkImportStatus(error.message);
+                validateBulkImportButton.disabled = false;
+            }
+        });
+    }
+
+
     function getPlayerFields(number) {
         return {
             username: document.getElementById(
