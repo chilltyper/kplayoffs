@@ -771,6 +771,22 @@ document.addEventListener("DOMContentLoaded", () => {
     // MATCHDAY MANAGEMENT
     // =========================================
 
+
+    function toLocalDateTimeInput(value) {
+        if (!value) return "";
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) return "";
+
+        const localDate = new Date(
+            date.getTime() - date.getTimezoneOffset() * 60000
+        );
+
+        return localDate.toISOString().slice(0, 16);
+    }
+
+
     function renderAdminMatchdays(matchdays) {
         if (!adminMatchdayList) return;
 
@@ -810,6 +826,92 @@ document.addEventListener("DOMContentLoaded", () => {
                 `Status: ${matchday.status}`;
 
             details.append(heading, status);
+
+            const dateEditor = document.createElement("div");
+            dateEditor.className = "matchday-date-editor";
+
+            const startLabel = document.createElement("label");
+            startLabel.textContent = "Starts";
+            const startInput = document.createElement("input");
+            startInput.type = "datetime-local";
+            startInput.value = toLocalDateTimeInput(
+                matchday.startsAt
+            );
+            startLabel.appendChild(startInput);
+
+            const endLabel = document.createElement("label");
+            endLabel.textContent = "Ends";
+            const endInput = document.createElement("input");
+            endInput.type = "datetime-local";
+            endInput.value = toLocalDateTimeInput(
+                matchday.endsAt
+            );
+            endLabel.appendChild(endInput);
+
+            const saveButton = document.createElement("button");
+            saveButton.type = "button";
+            saveButton.textContent = "Save Dates";
+
+            const saveMessage = document.createElement("p");
+            saveMessage.className = "matchday-date-message";
+
+            saveButton.addEventListener("click", async () => {
+                if (!startInput.value || !endInput.value) {
+                    saveMessage.textContent =
+                        "Please enter both dates.";
+                    return;
+                }
+
+                const startDate = new Date(startInput.value);
+                const endDate = new Date(endInput.value);
+
+                if (
+                    Number.isNaN(startDate.getTime()) ||
+                    Number.isNaN(endDate.getTime()) ||
+                    endDate <= startDate
+                ) {
+                    saveMessage.textContent =
+                        "End date must be after start date.";
+                    return;
+                }
+
+                saveButton.disabled = true;
+                saveMessage.textContent = "Saving…";
+
+                try {
+                    await apiRequest(
+                        `/api/league/admin/matchdays/${matchday.id}`,
+                        {
+                            method: "PUT",
+                            headers: {
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                startsAt: startDate.toISOString(),
+                                endsAt: endDate.toISOString()
+                            })
+                        }
+                    );
+
+                    saveMessage.textContent = "Dates saved!";
+                    await loadAdminMatchdays();
+
+                } catch (error) {
+                    saveMessage.textContent = error.message;
+                } finally {
+                    saveButton.disabled = false;
+                }
+            });
+
+            dateEditor.append(
+                startLabel,
+                endLabel,
+                saveButton,
+                saveMessage
+            );
+
+            details.appendChild(dateEditor);
+
 
             if (!matchday.fixtures.length) {
                 const empty = document.createElement("p");

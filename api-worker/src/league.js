@@ -834,6 +834,118 @@ export async function handleLeagueRequest(request, env, url) {
     }
   }
 
+
+  // =========================================
+  // ADMIN UPDATE MATCHDAY DATES
+  // =========================================
+
+  const matchdayUpdateMatch = url.pathname.match(
+    /^\/api\/league\/admin\/matchdays\/(\d+)$/
+  );
+
+  if (
+    matchdayUpdateMatch &&
+    request.method === "PUT"
+  ) {
+    const origin = request.headers.get("Origin");
+
+    if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+      return jsonResponse({
+        error: "Origin not allowed."
+      }, 403, request);
+    }
+
+    const token = getCookie(request, "league_session");
+    const authenticated = await verifySession(token, env);
+
+    if (!authenticated) {
+      return jsonResponse({
+        error: "Admin authentication required."
+      }, 401, request);
+    }
+
+    const matchdayId = Number(matchdayUpdateMatch[1]);
+
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({
+        error: "Invalid JSON body."
+      }, 400, request);
+    }
+
+    const startsAt = new Date(body.startsAt);
+    const endsAt = new Date(body.endsAt);
+
+    if (
+      !body.startsAt ||
+      !body.endsAt ||
+      Number.isNaN(startsAt.getTime()) ||
+      Number.isNaN(endsAt.getTime()) ||
+      endsAt <= startsAt
+    ) {
+      return jsonResponse({
+        error: "Please provide valid dates. The end must be after the start."
+      }, 400, request);
+    }
+
+    const startISO = startsAt.toISOString();
+    const endISO = endsAt.toISOString();
+    const now = new Date().toISOString();
+
+    let status = "scheduled";
+
+    if (endISO <= now) {
+      status = "completed";
+    } else if (startISO <= now) {
+      status = "active";
+    }
+
+    try {
+      const result = await env.LEAGUE_DB.prepare(`
+        UPDATE matchdays
+        SET starts_at = ?,
+            ends_at = ?,
+            status = ?
+        WHERE id = ?
+      `).bind(
+        startISO,
+        endISO,
+        status,
+        matchdayId
+      ).run();
+
+      if (!result.meta.changes) {
+        return jsonResponse({
+          error: "Matchday not found."
+        }, 404, request);
+      }
+
+      await env.LEAGUE_DB.prepare(`
+        UPDATE fixtures
+        SET status = ?
+        WHERE matchday_id = ?
+      `).bind(status, matchdayId).run();
+
+      return jsonResponse({
+        success: true,
+        status,
+        startsAt: startISO,
+        endsAt: endISO
+      }, 200, request);
+
+    } catch (error) {
+      console.error("Could not update matchday dates:", error);
+
+      return jsonResponse({
+        error: "Could not save matchday dates."
+      }, 500, request);
+    }
+  }
+
+
   // =========================================
   // PUBLIC SCHEDULE
   // =========================================
