@@ -97,7 +97,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             for (const matchday of matchdays) {
                 for (const fixture of matchday.fixtures || []) {
-                    if (fixture.status !== "completed") continue;
+                    if (fixture.resultStatus !== "confirmed") continue;
 
                     const home = standingsById.get(String(fixture.home.id));
                     const away = standingsById.get(String(fixture.away.id));
@@ -936,7 +936,111 @@ document.addEventListener("DOMContentLoaded", () => {
                 fixtureStatus.textContent =
                     `Fixture status: ${fixture.status}`;
 
-                card.append(title, score, fixtureStatus);
+                const resultStatus = document.createElement("p");
+                resultStatus.textContent =
+                    `Official result: ${fixture.resultStatus || "pending"}`;
+
+                const scoreEditor = document.createElement("div");
+                scoreEditor.className = "matchday-result-editor";
+
+                const homeScoreLabel = document.createElement("label");
+                homeScoreLabel.textContent = `${fixture.home.name} score`;
+                const homeScoreInput = document.createElement("input");
+                homeScoreInput.type = "number";
+                homeScoreInput.min = "0";
+                homeScoreInput.step = "1";
+                homeScoreInput.value = String(fixture.homeRaces ?? 0);
+                homeScoreLabel.appendChild(homeScoreInput);
+
+                const awayScoreLabel = document.createElement("label");
+                awayScoreLabel.textContent = `${fixture.away.name} score`;
+                const awayScoreInput = document.createElement("input");
+                awayScoreInput.type = "number";
+                awayScoreInput.min = "0";
+                awayScoreInput.step = "1";
+                awayScoreInput.value = String(fixture.awayRaces ?? 0);
+                awayScoreLabel.appendChild(awayScoreInput);
+
+                const saveResultButton = document.createElement("button");
+                saveResultButton.type = "button";
+                saveResultButton.textContent = "Save & confirm result";
+
+                const reopenResultButton = document.createElement("button");
+                reopenResultButton.type = "button";
+                reopenResultButton.textContent = "Reopen result";
+                reopenResultButton.disabled =
+                    fixture.resultStatus !== "confirmed";
+
+                const resultMessage = document.createElement("p");
+                resultMessage.setAttribute("aria-live", "polite");
+
+                async function updateFixtureResult(confirmed) {
+                    const homeRaces = Number(homeScoreInput.value);
+                    const awayRaces = Number(awayScoreInput.value);
+
+                    if (
+                        !Number.isSafeInteger(homeRaces) || homeRaces < 0 ||
+                        !Number.isSafeInteger(awayRaces) || awayRaces < 0
+                    ) {
+                        resultMessage.textContent =
+                            "Enter valid non-negative whole-number scores.";
+                        return;
+                    }
+
+                    saveResultButton.disabled = true;
+                    reopenResultButton.disabled = true;
+                    resultMessage.textContent = "Saving…";
+
+                    try {
+                        await apiRequest(
+                            `/api/league/admin/fixtures/${fixture.id}/result`,
+                            {
+                                method: "PUT",
+                                headers: {
+                                    "Content-Type": "application/json"
+                                },
+                                body: JSON.stringify({
+                                    homeRaces,
+                                    awayRaces,
+                                    confirmed
+                                })
+                            }
+                        );
+
+                        await loadAdminMatchdays();
+                        await loadAdminSchedule();
+
+                    } catch (error) {
+                        resultMessage.textContent = error.message;
+                        saveResultButton.disabled = false;
+                        reopenResultButton.disabled =
+                            fixture.resultStatus !== "confirmed";
+                    }
+                }
+
+                saveResultButton.addEventListener("click", () => {
+                    updateFixtureResult(true);
+                });
+
+                reopenResultButton.addEventListener("click", () => {
+                    updateFixtureResult(false);
+                });
+
+                scoreEditor.append(
+                    homeScoreLabel,
+                    awayScoreLabel,
+                    saveResultButton,
+                    reopenResultButton,
+                    resultMessage
+                );
+
+                card.append(
+                    title,
+                    score,
+                    fixtureStatus,
+                    resultStatus,
+                    scoreEditor
+                );
 
                 [
                     ["Home", fixture.home],

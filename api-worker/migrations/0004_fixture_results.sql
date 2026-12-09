@@ -1,0 +1,2 @@
+ALTER TABLE fixtures ADD COLUMN result_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE fixtures ADD COLUMN result_locked INTEGER NOT NULL DEFAULT 0;

@@ -700,6 +700,86 @@ export async function handleLeagueRequest(request, env, url) {
   }
 
     // =========================================
+  // ADMIN UPDATE FIXTURE RESULT
+  // =========================================
+
+  const fixtureResultMatch = url.pathname.match(
+    /^\/api\/league\/admin\/fixtures\/(\d+)\/result$/
+  );
+
+  if (fixtureResultMatch && request.method === "PUT") {
+    const origin = request.headers.get("Origin");
+
+    if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+      return jsonResponse({ error: "Origin not allowed." }, 403, request);
+    }
+
+    const token = getCookie(request, "league_session");
+    const authenticated = await verifySession(token, env);
+
+    if (!authenticated) {
+      return jsonResponse({
+        error: "Admin authentication required."
+      }, 401, request);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body." }, 400, request);
+    }
+
+    if (
+      !Number.isSafeInteger(body?.homeRaces) || body.homeRaces < 0 ||
+      !Number.isSafeInteger(body?.awayRaces) || body.awayRaces < 0 ||
+      typeof body.confirmed !== "boolean"
+    ) {
+      return jsonResponse({
+        error: "Enter valid non-negative whole-number scores."
+      }, 400, request);
+    }
+
+    const fixtureId = Number(fixtureResultMatch[1]);
+    const resultStatus = body.confirmed ? "confirmed" : "pending";
+    const resultLocked = body.confirmed ? 1 : 0;
+
+    try {
+      const result = await env.LEAGUE_DB.prepare(`
+        UPDATE fixtures
+        SET home_races = ?,
+            away_races = ?,
+            result_status = ?,
+            result_locked = ?
+        WHERE id = ?
+      `).bind(
+        body.homeRaces,
+        body.awayRaces,
+        resultStatus,
+        resultLocked,
+        fixtureId
+      ).run();
+
+      if (!result.meta.changes) {
+        return jsonResponse({ error: "Fixture not found." }, 404, request);
+      }
+
+      return jsonResponse({
+        success: true,
+        resultStatus,
+        resultLocked: Boolean(resultLocked)
+      }, 200, request);
+
+    } catch (error) {
+      console.error("Could not update fixture result:", error);
+      return jsonResponse({
+        error: "Could not save the fixture result."
+      }, 500, request);
+    }
+  }
+
+
+  // =========================================
   // ADMIN MATCHDAY DETAILS
   // =========================================
 
@@ -737,6 +817,8 @@ export async function handleLeagueRequest(request, env, url) {
           f.status AS fixture_status,
           f.home_races,
           f.away_races,
+          f.result_status,
+          f.result_locked,
 
           home.id AS home_id,
           home.name AS home_name,
@@ -796,6 +878,8 @@ export async function handleLeagueRequest(request, env, url) {
             status: row.fixture_status,
             homeRaces: row.home_races,
             awayRaces: row.away_races,
+            resultStatus: row.result_status,
+            resultLocked: Boolean(row.result_locked),
             home: {
               id: row.home_id,
               name: row.home_name,
@@ -974,6 +1058,7 @@ export async function handleLeagueRequest(request, env, url) {
           fixtures.home_races,
           fixtures.away_races,
           fixtures.status AS fixture_status,
+          fixtures.result_status,
 
           home.id AS home_id,
           home.name AS home_name,
@@ -1029,6 +1114,7 @@ export async function handleLeagueRequest(request, env, url) {
             homeRaces: row.home_races,
             awayRaces: row.away_races,
             status: row.fixture_status,
+            resultStatus: row.result_status,
             home: {
               id: row.home_id,
               name: row.home_name,
@@ -1471,6 +1557,7 @@ export async function runLeagueAutomation(env, scheduledTime = Date.now()) {
                   AND p.team_id = fixtures.away_team_id
               ), 0)
             WHERE id = ?
+              AND result_locked = 0
           `).bind(fixtureId)
         );
 
