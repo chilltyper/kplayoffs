@@ -1196,7 +1196,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // TEAM MANAGEMENT ACTIONS
     // =========================================
 
-    async function loadAdminTeams() {
+    window.loadAdminTeams = async function() {
         if (!adminTeamList) return;
 
         adminTeamList.textContent = "Loading teams...";
@@ -1255,7 +1255,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         );
 
                         resetTeamForm();
-                        await loadAdminTeams();
+                        await window.loadAdminTeams();
                     } catch (error) {
                         showTeamError(error.message);
                         deleteButton.disabled = false;
@@ -1323,7 +1323,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 );
 
                 resetTeamForm();
-                await loadAdminTeams();
+                await window.loadAdminTeams();
             } catch (error) {
                 showTeamError(error.message);
             } finally {
@@ -1343,7 +1343,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (adminDashboard) adminDashboard.hidden = false;
 
         switchAdminTab("overview");
-        loadAdminTeams();
+        window.loadAdminTeams();
         loadAdminSchedule();
     }
 
